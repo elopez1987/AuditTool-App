@@ -2,7 +2,7 @@
 // Requiere en pubspec.yaml:  shared_preferences: ^2.2.0
 import 'dart:convert';
 
-import 'package:audit_tool/test_aut/DatabaseService.dart';
+import 'package:audit_tool/test_lala/DatabaseService.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const bool kBloquearAprobacionConDiferencias = false;
@@ -21,6 +21,18 @@ const unitOptions = <String>[
 
 // ───────────────────────── Modelos ─────────────────────────
 
+/// Minúsculas, sin acentos y con espacios colapsados (para comparar texto).
+String normalizeText(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑ';
+  const to = 'aaaaeeeeiiiioooouuuunAAAAEEEEIIIIOOOOUUUUN';
+  final b = StringBuffer();
+  for (final ch in s.trim().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+}
+
 class Product {
   final String sku, upc, name, unit;
   const Product(this.sku, this.upc, this.name, this.unit);
@@ -29,6 +41,17 @@ class Product {
     final value = code.trim().toUpperCase();
     return value.isNotEmpty &&
         (sku.toUpperCase() == value || upc.toUpperCase() == value);
+  }
+
+  /// Búsqueda por texto libre (modo "Digitar"): compara contra la
+  /// descripción, el SKU o el UPC. Ignora mayúsculas y acentos, y todas las
+  /// palabras escritas deben aparecer (ej. "leche deslac" encuentra
+  /// "Leche LALA Deslactosada 1L").
+  bool matchesText(String query) {
+    final q = normalizeText(query);
+    if (q.isEmpty) return false;
+    final hay = normalizeText('$name $sku $upc');
+    return q.split(' ').every(hay.contains);
   }
 
   Map<String, dynamic> toJson() => {
@@ -102,7 +125,8 @@ enum RecordKind { valid, excess, extra }
 class AuditRecord {
   final String vale, mode, sku, name, motivo, unit;
   final int qty;
-  final double temp;
+  final double temp; // temperatura del PRODUCTO (muestra aleatoria)
+  final double tempThermo; // temperatura del THERMO del camión
   final bool photo;
   final RecordKind kind;
   final DateTime at;
@@ -114,6 +138,7 @@ class AuditRecord {
     this.name,
     this.qty,
     this.temp, {
+    this.tempThermo = 0,
     this.motivo = '',
     this.photo = false,
     this.kind = RecordKind.valid,
@@ -132,6 +157,7 @@ class AuditRecord {
     'unit': unit,
     'qty': qty,
     'temp': temp,
+    'temp_thermo': tempThermo,
     'photo': photo,
     'kind': kind.name,
     'at': at.toIso8601String(),
@@ -144,6 +170,7 @@ class AuditRecord {
     j['name'] as String? ?? '',
     j['qty'] as int? ?? 0,
     (j['temp'] as num? ?? 0).toDouble(),
+    tempThermo: (j['temp_thermo'] as num? ?? 0).toDouble(),
     motivo: j['motivo'] as String? ?? '',
     photo: j['photo'] as bool? ?? false,
     kind: RecordKind.values.firstWhere(
@@ -235,6 +262,9 @@ final List<AuditRecord> records = [];
 /// vale (MAYÚSCULAS) -> fecha de aprobación.
 final Map<String, DateTime> approvals = {};
 
+/// vale (MAYÚSCULAS) -> fecha/hora en que se encontró el viaje y empezó la auditoría.
+final Map<String, DateTime> startTimes = {};
+
 String _k(String vale) => vale.trim().toUpperCase();
 
 Trip? findTrip(String vale) {
@@ -258,6 +288,50 @@ Product? findProduct(String code) {
 }
 
 bool isApproved(String vale) => approvals.containsKey(_k(vale));
+
+/// Hora de inicio de la auditoría (null si nunca se abrió).
+DateTime? startOf(String vale) => startTimes[_k(vale)];
+
+/// Hora de cierre (aprobación). null mientras el vale siga abierto.
+DateTime? endOf(String vale) => approvals[_k(vale)];
+
+/// Registra el inicio una sola vez: si el vale se reabre, conserva la hora original.
+/// No inicia el reloj de vales que ya estaban aprobados.
+Future<void> startTrip(String vale) async {
+  final v = _k(vale);
+  if (startTimes.containsKey(v) || approvals.containsKey(v)) return;
+  final now = DateTime.now();
+  startTimes[v] = now;
+  await DatabaseService.instance.saveStartDB(v, now);
+}
+
+String fmtHora(DateTime d) =>
+    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+String fmtDuracion(Duration d) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(d.inHours)}:${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}';
+}
+
+/// Búsqueda por texto (descripción, SKU o UPC) en el catálogo demo y en los
+/// productos planeados de todos los vales.
+List<Product> searchProducts(String query) {
+  final out = <Product>[];
+  final seen = <String>{};
+  void add(Product p) {
+    if (p.matchesText(query) && seen.add(p.sku)) out.add(p);
+  }
+
+  for (final p in products) {
+    add(p);
+  }
+  for (final trip in plannedTrips) {
+    for (final item in trip.plannedProducts) {
+      add(item.product);
+    }
+  }
+  return out;
+}
 
 bool hasRecords(String vale) =>
     records.any((r) => r.vale.toUpperCase() == _k(vale));
@@ -337,6 +411,7 @@ Future<void> loadData() async {
       plannedTrips,
       records,
       approvals,
+      startTimes,
     );
   } catch (e) {
     print('Error al cargar datos desde SQLite: $e');
@@ -355,6 +430,7 @@ Future<void> deleteTrip(String vale) async {
   plannedTrips.removeWhere((x) => x.vale.toUpperCase() == v);
   records.removeWhere((r) => r.vale.toUpperCase() == v);
   approvals.remove(v);
+  startTimes.remove(v);
 }
 
 Future<void> addRecords(List<AuditRecord> list) async {

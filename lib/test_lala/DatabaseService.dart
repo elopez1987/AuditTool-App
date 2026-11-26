@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
-import 'data_1.dart'; // Manteniendo tus modelos actuales
+import 'data_1.dart';
 
 class DatabaseService {
   static final DatabaseService instance = DatabaseService._init();
@@ -21,7 +21,27 @@ class DatabaseService {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    return await openDatabase(path, version: 1, onCreate: _createDB);
+    return await openDatabase(
+      path,
+      version: 2,
+      onCreate: _createDB,
+      onUpgrade: _upgradeDB,
+    );
+  }
+
+  // v1 -> v2: segunda temperatura (thermo) y hora de inicio de cada vale.
+  Future _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        'ALTER TABLE audit_records ADD COLUMN temp_thermo REAL DEFAULT 0',
+      );
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS trip_sessions (
+          vale TEXT PRIMARY KEY,
+          started_at TEXT
+        )
+      ''');
+    }
   }
 
   Future _createDB(Database db, int version) async {
@@ -60,12 +80,21 @@ class DatabaseService {
         name TEXT,
         qty INTEGER,
         temp REAL,
+        temp_thermo REAL DEFAULT 0,
         motivo TEXT,
         photo INTEGER,
         kind TEXT,
         unit TEXT,
         at TEXT,
         FOREIGN KEY (vale) REFERENCES trips (vale) ON DELETE CASCADE
+      )
+    ''');
+
+    // Hora de inicio de cada vale (se escribe al encontrar el viaje)
+    await db.execute('''
+      CREATE TABLE trip_sessions (
+        vale TEXT PRIMARY KEY,
+        started_at TEXT
       )
     ''');
 
@@ -116,6 +145,15 @@ class DatabaseService {
     await db.delete('planned_products', where: 'vale = ?', whereArgs: [vale]);
     await db.delete('audit_records', where: 'vale = ?', whereArgs: [vale]);
     await db.delete('approvals', where: 'vale = ?', whereArgs: [vale]);
+    await db.delete('trip_sessions', where: 'vale = ?', whereArgs: [vale]);
+  }
+
+  Future<void> saveStartDB(String vale, DateTime startedAt) async {
+    final db = await instance.database;
+    await db.insert('trip_sessions', {
+      'vale': vale,
+      'started_at': startedAt.toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   Future<void> addRecordsDB(List<AuditRecord> list) async {
@@ -128,6 +166,7 @@ class DatabaseService {
         'name': r.name,
         'qty': r.qty,
         'temp': r.temp,
+        'temp_thermo': r.tempThermo,
         'motivo': r.motivo,
         'photo': r.photo ? 1 : 0,
         'kind': r.kind.name,
@@ -149,6 +188,7 @@ class DatabaseService {
     List<Trip> plannedTrips,
     List<AuditRecord> records,
     Map<String, DateTime> approvals,
+    Map<String, DateTime> startTimes,
   ) async {
     final db = await instance.database;
 
@@ -200,7 +240,8 @@ class DatabaseService {
           rMap['sku'] as String,
           rMap['name'] as String,
           rMap['qty'] as int,
-          rMap['temp'] as double,
+          (rMap['temp'] as num? ?? 0).toDouble(),
+          tempThermo: (rMap['temp_thermo'] as num? ?? 0).toDouble(),
           motivo: rMap['motivo'] as String,
           photo: (rMap['photo'] as int) == 1,
           kind: RecordKind.values.firstWhere(
@@ -222,6 +263,14 @@ class DatabaseService {
       if (d != null) {
         approvals[v] = d;
       }
+    }
+
+    // 4. Cargar horas de inicio
+    startTimes.clear();
+    final startMaps = await db.query('trip_sessions');
+    for (var sMap in startMaps) {
+      final d = DateTime.tryParse(sMap['started_at'] as String? ?? '');
+      if (d != null) startTimes[sMap['vale'] as String] = d;
     }
   }
 }

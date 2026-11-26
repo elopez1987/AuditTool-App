@@ -1,9 +1,9 @@
 // Pantalla para pruebas modulo de verificación
+import 'dart:async';
 import 'dart:io';
 
-import 'package:audit_tool/auth/login_screen.dart';
-import 'package:audit_tool/auth/profile_screen.dart';
-import 'package:audit_tool/auth/session.dart';
+import 'package:audit_tool/AppHeaderScreen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -152,172 +152,6 @@ class LogoPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_) => false;
-}
-
-/* class AppHeader extends StatelessWidget {
-  const AppHeader({super.key});
-  @override
-  Widget build(BuildContext context) => Container(
-    color: kBlue,
-    padding: EdgeInsets.fromLTRB(
-      16,
-      MediaQuery.of(context).padding.top + 10,
-      16,
-      12,
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(.1),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: CustomPaint(painter: LogoPainter()),
-        ),
-        const SizedBox(width: 10),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'AUDIT TOOLS',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                  letterSpacing: .5,
-                ),
-              ),
-              Text(
-                'Módulo de Verificación',
-                style: TextStyle(
-                  color: Color(0xFFBFDBFE),
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        _circle(
-          const Icon(Icons.notifications_none, color: Colors.white, size: 16),
-          Colors.white.withOpacity(.1),
-        ),
-        const SizedBox(width: 8),
-        _circle(
-          const Text(
-            'A',
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 12,
-            ),
-          ),
-          kRed,
-        ),
-      ],
-    ),
-  );
-  Widget _circle(Widget child, Color bg) => Container(
-    width: 28,
-    height: 28,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-    child: child,
-  );
-} */
-class AppHeader extends StatelessWidget {
-  const AppHeader({super.key});
-
-  Future<void> _logout(BuildContext context) async {
-    await SessionStore.clear();
-    if (!context.mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-      (_) => false,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bool isMaster = SessionStore.isMaster;
-
-    return Container(
-      color: kBlue,
-      padding: EdgeInsets.fromLTRB(
-        16,
-        MediaQuery.of(context).padding.top + 10,
-        16,
-        12,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(.1),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.white24),
-            ),
-            child: CustomPaint(painter: LogoPainter()),
-          ),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'AUDIT TOOLS',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    letterSpacing: .5,
-                  ),
-                ),
-                Text(
-                  'Módulo de Verificación',
-                  style: TextStyle(
-                    color: Color(0xFFBFDBFE),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Perfil: solo si NO es auditor.master
-          if (!isMaster)
-            IconButton(
-              tooltip: 'Mi perfil',
-              icon: const Icon(
-                Icons.account_circle_outlined,
-                color: Colors.white,
-                size: 22,
-              ),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ProfileScreen()),
-              ),
-            ),
-
-          // Cerrar sesión: para todos
-          IconButton(
-            tooltip: 'Cerrar sesión',
-            icon: const Icon(Icons.logout, color: Colors.white, size: 20),
-            onPressed: () => _logout(context),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 InputDecoration deco({
@@ -1223,7 +1057,10 @@ class CaptureScreen extends StatefulWidget {
 }
 
 class _CaptureScreenState extends State<CaptureScreen> {
-  final _temp = TextEditingController(text: '3.5');
+  final _temp = TextEditingController(
+    text: '3.5',
+  ); // PRODUCTO (muestra aleatoria)
+  final _tempThermo = TextEditingController(text: '3.5'); // THERMO del camión
   final _sku = TextEditingController();
   final _qty = TextEditingController();
   final _skuF = FocusNode(), _qtyF = FocusNode();
@@ -1231,26 +1068,58 @@ class _CaptureScreenState extends State<CaptureScreen> {
   bool _scanMode = true, _photo = false;
   Product? _product;
   bool _isExtra = false;
-  String? _motivo, _eTemp, _eSku, _eQty, _eMotivo;
+  String? _motivo, _eTemp, _eThermo, _eSku, _eQty, _eMotivo;
+  Timer? _ticker;
 
   double? get _t => double.tryParse(_temp.text.trim().replaceAll(',', '.'));
+  double? get _tTh =>
+      double.tryParse(_tempThermo.text.trim().replaceAll(',', '.'));
+
+  @override
+  void initState() {
+    super.initState();
+    // Hora de inicio = cuando se encontró el viaje (solo la primera vez).
+    startTrip(widget.trip.vale).then((_) {
+      if (mounted) setState(() {});
+    });
+    // Refresca el cronómetro cada segundo mientras el vale siga abierto.
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && !isApproved(widget.trip.vale)) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _temp.dispose();
+    _tempThermo.dispose();
+    _sku.dispose();
+    _qty.dispose();
+    _skuF.dispose();
+    _qtyF.dispose();
+    super.dispose();
+  }
 
   // ── Validaciones ──
-  String? _vTemp() {
-    final t = _temp.text.trim();
+  String? _vTempOf(TextEditingController c, double? v) {
+    final t = c.text.trim();
     if (t.isEmpty) return 'Ingresa la temperatura.';
-    if (_t == null) return 'Valor no numérico (Ej. 3.5).';
-    if (_t! < -30 || _t! > 40)
+    if (v == null) return 'Valor no numérico (Ej. 3.5).';
+    if (v < -30 || v > 40) {
       return 'Fuera de rango (-30 a 40 °C). Verifica la lectura.';
+    }
     return null;
   }
+
+  String? _vTemp() => _vTempOf(_temp, _t);
+  String? _vThermo() => _vTempOf(_tempThermo, _tTh);
 
   String? _vSku() {
     final s = _sku.text.trim().toUpperCase();
     if (s.isEmpty)
       return _scanMode
           ? 'Escanea el UPC o SKU del producto.'
-          : 'Digita el UPC o SKU del producto.';
+          : 'Digita el SKU, UPC o descripción del producto.';
     return null; // un producto fuera del vale se acepta y se registra como extra (NC)
   }
 
@@ -1263,30 +1132,87 @@ class _CaptureScreenState extends State<CaptureScreen> {
     return null;
   }
 
+  /// Cantidad ya capturada como válida de un SKU en un modo.
+  int _captured(String mode, String sku) => records
+      .where(
+        (r) =>
+            r.kind == RecordKind.valid &&
+            r.vale == widget.trip.vale &&
+            r.mode == mode &&
+            r.sku == sku,
+      )
+      .fold<int>(0, (sum, r) => sum + r.qty);
+
+  PlannedProduct? _plannedOf(Product? p) {
+    if (p == null) return null;
+    for (final x in widget.trip.plannedProducts) {
+      if (x.product.sku == p.sku) return x;
+    }
+    return null;
+  }
+
+  /// Sugerencias mientras se digita: productos del vale cuya descripción,
+  /// SKU o UPC contienen lo escrito.
+  List<Product> get _suggestions {
+    if (_scanMode || _product != null) return const [];
+    final q = _sku.text.trim();
+    if (q.length < 2) return const [];
+    return widget.trip.plannedProducts
+        .map((x) => x.product)
+        .where((p) => p.matchesText(q))
+        .take(5)
+        .toList();
+  }
+
+  void _pick(Product p) {
+    _sku.text = p.sku;
+    _lookup();
+  }
+
   void _lookup() {
     final e = _vSku();
     Product? p;
     var extra = false;
+    String? err = e;
     if (e == null) {
       final code = _sku.text.trim().toUpperCase();
-      final planned = widget.trip.plannedProducts
-          .where((x) => x.product.matches(code))
-          .toList();
-      if (planned.isNotEmpty) {
-        p = planned.first.product;
-      } else {
-        extra = true;
-        p =
-            findProduct(code) ??
-            Product(code, code, 'Producto no planeado ($code)', 'Cajas');
+      final items = widget.trip.plannedProducts;
+
+      // 1) Coincidencia exacta de SKU / UPC dentro del vale.
+      var planned = items.where((x) => x.product.matches(code)).toList();
+
+      // 2) Digitado: compara contra la descripción (o parte del SKU/UPC).
+      if (planned.isEmpty && !_scanMode) {
+        planned = items.where((x) => x.product.matchesText(code)).toList();
+        if (planned.length > 1) {
+          err = 'Varias coincidencias (${planned.length}). Selecciona una.';
+          planned = const [];
+        }
+      }
+
+      if (err == null) {
+        if (planned.isNotEmpty) {
+          p = planned.first.product;
+          if (!_scanMode) _sku.text = p.sku; // normaliza al SKU real
+        } else {
+          extra = true;
+          Product? found = findProduct(code);
+          if (found == null && !_scanMode) {
+            final cat = searchProducts(code);
+            if (cat.length == 1) found = cat.first;
+          }
+          p =
+              found ??
+              Product(code, code, 'Producto no planeado ($code)', 'Cajas');
+        }
       }
     }
     setState(() {
-      _eSku = e;
+      _eSku = err;
       _product = p;
       _isExtra = extra;
     });
-    if (e == null) {
+    if (err == null) {
       if (extra) {
         toast(
           context,
@@ -1295,6 +1221,17 @@ class _CaptureScreenState extends State<CaptureScreen> {
           Icons.warning_amber_rounded,
           kAmber,
         );
+      } else {
+        final pl = _plannedOf(p);
+        if (pl != null && _captured(_mode, pl.product.sku) > 0) {
+          toast(
+            context,
+            'SKU ya registrado',
+            'Ya hay ${_captured(_mode, pl.product.sku)} capturadas en $_mode.',
+            Icons.warning_amber_rounded,
+            kAmber,
+          );
+        }
       }
       _qtyF.requestFocus();
     }
@@ -1419,18 +1356,39 @@ class _CaptureScreenState extends State<CaptureScreen> {
       );
       return;
     }
+    // Si se digitó texto y no se presionó "Buscar", resolver el producto ahora.
+    if (_product == null && _sku.text.trim().isNotEmpty) _lookup();
+    if (_eSku != null) {
+      toast(
+        context,
+        'Producto no resuelto',
+        _eSku!,
+        Icons.warning_amber_rounded,
+        kAmber,
+      );
+      return;
+    }
     setState(() {
       _eTemp = _vTemp();
+      _eThermo = _vThermo();
       _eSku = _vSku();
       _eQty = _vQty();
       _eMotivo = (_mode == 'DEFINITIVA' && _motivo == null)
           ? 'Selecciona un motivo para auditoría definitiva.'
           : null;
     });
-    if (_eTemp != null || _eSku != null || _eQty != null || _eMotivo != null) {
+    if (_eTemp != null ||
+        _eThermo != null ||
+        _eSku != null ||
+        _eQty != null ||
+        _eMotivo != null) {
       toast(
         context,
-        _eMotivo != null && _eSku == null && _eQty == null && _eTemp == null
+        _eMotivo != null &&
+                _eSku == null &&
+                _eQty == null &&
+                _eTemp == null &&
+                _eThermo == null
             ? 'Motivo Requerido'
             : 'Campos Incompletos',
         'Corrige los campos marcados en rojo.',
@@ -1443,7 +1401,11 @@ class _CaptureScreenState extends State<CaptureScreen> {
     final vale = widget.trip.vale;
     final entered = int.parse(_qty.text);
     final matches = widget.trip.plannedProducts
-        .where((x) => x.product.matches(code))
+        .where(
+          (x) => _product != null
+              ? x.product.sku == _product!.sku
+              : x.product.matches(code),
+        )
         .toList();
 
     // 1) Producto fuera del vale -> todo va como extra a la NC (lista de no planeados).
@@ -1460,6 +1422,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
           p.name,
           entered,
           _t!,
+          tempThermo: _tTh!,
           motivo: 'Producto no incluido en el vale',
           photo: _photo,
           kind: RecordKind.extra,
@@ -1506,6 +1469,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
           p.name,
           validQty,
           _t!,
+          tempThermo: _tTh!,
           motivo: _motivo ?? '',
           photo: _photo,
           unit: p.unit,
@@ -1522,6 +1486,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
           p.name,
           excessQty,
           _t!,
+          tempThermo: _tTh!,
           motivo: 'Cantidad excedente sobre lo planeado ($_mode)',
           photo: _photo,
           kind: RecordKind.excess,
@@ -1547,7 +1512,9 @@ class _CaptureScreenState extends State<CaptureScreen> {
   @override
   Widget build(BuildContext context) {
     final t = widget.trip;
-    final warn = (_t ?? 0) > 4.0 && _eTemp == null;
+    final warn =
+        ((_t ?? 0) > 4.0 && _eTemp == null) ||
+        ((_tTh ?? 0) > 4.0 && _eThermo == null);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -1613,6 +1580,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  _timerBar(),
                   const SizedBox(height: 12),
                   // Data informativa + temperatura
                   card(
@@ -1663,176 +1632,23 @@ class _CaptureScreenState extends State<CaptureScreen> {
                           last: true,
                         ),
                         const Divider(height: 14, color: s100),
-                        Row(
-                          children: [
-                            const Icon(Icons.thermostat, size: 16, color: kRed),
-                            const SizedBox(width: 2),
-                            const Text(
-                              'TEMP. (°C):',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: s700,
-                              ),
-                            ),
-                            const Spacer(),
-                            /*     SizedBox(
-                              width: 120,
-                              child: TextField(
-                                controller: _temp,
-                                
-                                textAlign: TextAlign.right,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                      signed: true,
-                                    ),
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                    RegExp(r'[0-9.,\-]'),
-                                  ),
-                                ],
-                                onChanged: (_) => setState(() => _eTemp = null),
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: s900,
-                                ),
-                                decoration: deco(dense: true, suffixText: '°C')
-                                    .copyWith(
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                        borderSide: BorderSide(
-                                          color: _eTemp != null ? kRed : s300,
-                                          width: 2,
-                                        ),
-                                      ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                        borderSide: BorderSide(
-                                          color: _eTemp != null ? kRed : s300,
-                                          width: 2,
-                                        ),
-                                      ),
-                                    ),
-                              ),
-                            ), */
-
-                            SizedBox(
-                              width: 170,
-                              child: Row(
-                                children: [
-                                  // Disminuir temperatura
-                                  IconButton(
-                                    onPressed: () {
-                                      double value =
-                                          double.tryParse(
-                                            _temp.text.replaceAll(',', '.'),
-                                          ) ??
-                                          0;
-
-                                      value = (value - 0.5).clamp(-50.0, 100.0);
-
-                                      setState(() {
-                                        _temp.text = value.toStringAsFixed(1);
-                                        _eTemp = null;
-                                      });
-                                    },
-                                    icon: const Icon(
-                                      Icons.remove_circle_outline,
-                                    ),
-                                    color: s900,
-                                  ),
-
-                                  // Campo numérico
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _temp,
-                                      textAlign: TextAlign.center,
-                                      keyboardType:
-                                          const TextInputType.numberWithOptions(
-                                            decimal: true,
-                                            signed: true,
-                                          ),
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.allow(
-                                          RegExp(r'[0-9.,\-]'),
-                                        ),
-                                      ],
-                                      onChanged: (_) =>
-                                          setState(() => _eTemp = null),
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        color: s900,
-                                      ),
-                                      decoration:
-                                          deco(
-                                            dense: true,
-                                            suffixText: '°C',
-                                          ).copyWith(
-                                            border: OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              borderSide: BorderSide(
-                                                color: _eTemp != null
-                                                    ? kRed
-                                                    : s300,
-                                                width: 2,
-                                              ),
-                                            ),
-                                            enabledBorder: OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              borderSide: BorderSide(
-                                                color: _eTemp != null
-                                                    ? kRed
-                                                    : s300,
-                                                width: 2,
-                                              ),
-                                            ),
-                                          ),
-                                    ),
-                                  ),
-
-                                  // Aumentar temperatura
-                                  IconButton(
-                                    onPressed: () {
-                                      double value =
-                                          double.tryParse(
-                                            _temp.text.replaceAll(',', '.'),
-                                          ) ??
-                                          0;
-
-                                      value = (value + 0.5).clamp(-50.0, 100.0);
-
-                                      setState(() {
-                                        _temp.text = value.toStringAsFixed(1);
-                                        _eTemp = null;
-                                      });
-                                    },
-                                    icon: const Icon(Icons.add_circle_outline),
-                                    color: s900,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        _tempRow(
+                          'TEMP. THERMO',
+                          'Camión (°C)',
+                          Icons.ac_unit,
+                          _tempThermo,
+                          _eThermo,
+                          () => _eThermo = null,
                         ),
-                        if (_eTemp != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Text(
-                                _eTemp!,
-                                style: const TextStyle(
-                                  color: kRed,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                          ),
+                        const SizedBox(height: 6),
+                        _tempRow(
+                          'TEMP. PRODUCTO',
+                          'SKU aleatorio (°C)',
+                          Icons.thermostat,
+                          _temp,
+                          _eTemp,
+                          () => _eTemp = null,
+                        ),
                         if (warn)
                           Container(
                             width: double.infinity,
@@ -1952,8 +1768,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
                               child: TextField(
                                 controller: _sku,
                                 focusNode: _skuF,
-                                textCapitalization:
-                                    TextCapitalization.characters,
+                                textCapitalization: _scanMode
+                                    ? TextCapitalization.characters
+                                    : TextCapitalization.none,
+                                keyboardType: _scanMode
+                                    ? TextInputType.visiblePassword
+                                    : TextInputType.text,
                                 textInputAction: TextInputAction.search,
                                 onSubmitted: (_) => _lookup(),
                                 onChanged: (v) {
@@ -1961,12 +1781,16 @@ class _CaptureScreenState extends State<CaptureScreen> {
                                   setState(() {
                                     _eSku = null;
                                     _product = null;
+                                    _isExtra = false;
                                   });
-                                  _lookup();
-                                  if (RegExp(r'^(\d{13}|LAL-\d{6})$')
+                                  // Escaneo: busca solo cuando el código está completo.
+                                  // Digitado: muestra sugerencias; "Buscar" confirma.
+                                  if (_scanMode &&
+                                      RegExp(r'^(\d{13}|LAL-\d{6})$')
                                           .hasMatch(s) &&
-                                      findProduct(s) != null)
+                                      findProduct(s) != null) {
                                     _lookup();
+                                  }
                                 },
                                 style: const TextStyle(
                                   fontFamily: 'monospace',
@@ -1977,7 +1801,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                                   dense: true,
                                   hint: _scanMode
                                       ? 'Escanear SKU de Lácteos...'
-                                      : 'Digitar código SKU manualmente...',
+                                      : 'Digitar SKU, UPC o descripción...',
                                   error: _eSku,
                                 ),
                               ),
@@ -2008,6 +1832,63 @@ class _CaptureScreenState extends State<CaptureScreen> {
                             ),
                           ],
                         ),
+                        if (_suggestions.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(top: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: s200),
+                            ),
+                            child: Column(
+                              children: [
+                                for (final sp in _suggestions)
+                                  InkWell(
+                                    onTap: () => _pick(sp),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.inventory_2_outlined,
+                                            size: 14,
+                                            color: kBlue,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  sp.name,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: s800,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  'SKU: ${sp.sku} · UPC: ${sp.upc}',
+                                                  style: const TextStyle(
+                                                    fontSize: 10,
+                                                    fontFamily: 'monospace',
+                                                    color: s500,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         if (_product != null && _isExtra)
                           Container(
                             width: double.infinity,
@@ -2069,6 +1950,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                               ],
                             ),
                           ),
+                        if (_product != null && !_isExtra) ..._expectedBlock(),
                       ],
                     ),
                   ),
@@ -2395,6 +2277,252 @@ class _CaptureScreenState extends State<CaptureScreen> {
       ],
     ),
   );
+
+  // ── Cronómetro de la auditoría ──
+  Widget _timerBar() {
+    final v = widget.trip.vale;
+    final st = startOf(v);
+    if (st == null) return const SizedBox.shrink();
+    final en = endOf(v);
+    final dur = (en ?? DateTime.now()).difference(st);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: blue50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: blue200),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule, size: 14, color: kBlue),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              en == null
+                  ? 'Inicio ${fmtHora(st)}'
+                  : 'Inicio ${fmtHora(st)} · Fin ${fmtHora(en)}',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: s700,
+              ),
+            ),
+          ),
+          Icon(
+            en == null ? Icons.timer_outlined : Icons.check_circle,
+            size: 14,
+            color: en == null ? kBlue : kGreen,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            fmtDuracion(dur),
+            style: TextStyle(
+              fontSize: 12,
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.w800,
+              color: en == null ? kBlue : kGreen,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Fila de temperatura con − / + ──
+  Widget _tempRow(
+    String title,
+    String sub,
+    IconData icon,
+    TextEditingController c,
+    String? err,
+    VoidCallback clearErr,
+  ) {
+    void step(double delta) {
+      final cur = double.tryParse(c.text.replaceAll(',', '.')) ?? 0;
+      final v = (cur + delta).clamp(-50.0, 100.0).toDouble();
+      setState(() {
+        c.text = v.toStringAsFixed(1);
+        clearErr();
+      });
+    }
+
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: err != null ? kRed : s300, width: 2),
+    );
+    return Column(
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16, color: kRed),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: s700,
+                    ),
+                  ),
+                  Text(sub, style: const TextStyle(fontSize: 9, color: s400)),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: 170,
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => step(-0.5),
+                    icon: const Icon(Icons.remove_circle_outline),
+                    color: s900,
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: c,
+                      textAlign: TextAlign.center,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\-]')),
+                      ],
+                      onChanged: (_) => setState(clearErr),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: s900,
+                      ),
+                      decoration: deco(
+                        dense: true,
+                        suffixText: '°C',
+                      ).copyWith(border: border, enabledBorder: border),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => step(0.5),
+                    icon: const Icon(Icons.add_circle_outline),
+                    color: s900,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (err != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                err,
+                style: const TextStyle(color: kRed, fontSize: 11),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ── Esperado / capturado / pendiente del SKU en ROTATIVA y DEFINITIVA ──
+  List<Widget> _expectedBlock() {
+    final pl = _plannedOf(_product);
+    if (pl == null) return const [];
+    final unit = pl.product.unit.toLowerCase();
+
+    Widget cell(String m, Color color) {
+      final exp = pl.expectedFor(m);
+      final got = _captured(m, pl.product.sku);
+      final pend = exp > got ? exp - got : 0;
+      final sel = _mode == m;
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: sel ? color.withOpacity(.08) : Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: sel ? color : s200, width: sel ? 2 : 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                m,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                  letterSpacing: .5,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Esperado: $exp',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: s900,
+                ),
+              ),
+              Text(
+                'Capturado: $got',
+                style: const TextStyle(fontSize: 11, color: s600),
+              ),
+              Text(
+                pend == 0 && exp > 0 ? 'Completo ✓' : 'Por contar: $pend',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: pend == 0 && exp > 0 ? kGreen : kAmber,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final gotNow = _captured(_mode, pl.product.sku);
+    final expNow = pl.expectedFor(_mode);
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          children: [
+            cell('ROTATIVA', kBlue),
+            const SizedBox(width: 8),
+            cell('DEFINITIVA', kRed),
+          ],
+        ),
+      ),
+      if (gotNow > 0)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFFFCD34D)),
+          ),
+          child: Text(
+            gotNow >= expNow
+                ? '⚠️ Este SKU ya completó lo esperado en $_mode ($gotNow de $expNow $unit). Lo que captures se enviará a NC.'
+                : '⚠️ Este SKU ya tiene $gotNow $unit registradas en $_mode (faltan ${expNow - gotNow}).',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF78350F),
+            ),
+          ),
+        ),
+    ];
+  }
 
   Widget _modeBtn(String m, IconData icon, Color color) {
     final sel = _mode == m;
