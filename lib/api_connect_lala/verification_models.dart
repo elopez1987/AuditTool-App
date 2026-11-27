@@ -126,6 +126,78 @@ class VoucherProduct {
   }
 }
 
+/// Línea de data.Voucher.ExpectedLines (esperado vs. verificado).
+class ExpectedLine {
+  final String source; // 'StockRoute' | 'CreditNote'
+  final int expectedLineId;
+  final String partNumberCode;
+  final String description;
+  final String barCode;
+  final String uom; // UoMBase (PZ, KG...)
+  final double expectedTotal;
+  final double verifiedTotal;
+  final double remainingTotal;
+  final double expectedRotary;
+  final double expectedDefinitive;
+  final double verifiedRotary;
+  final double verifiedDefinitive;
+  final double rotaryVariance;
+  final double definitiveVariance;
+  final bool canReceive;
+  final bool breakdownMismatch; // ExpectedBreakdownMismatch
+  final bool requiresReconciliation;
+
+  const ExpectedLine({
+    required this.source,
+    required this.expectedLineId,
+    required this.partNumberCode,
+    required this.description,
+    required this.barCode,
+    required this.uom,
+    required this.expectedTotal,
+    required this.verifiedTotal,
+    required this.remainingTotal,
+    required this.expectedRotary,
+    required this.expectedDefinitive,
+    required this.verifiedRotary,
+    required this.verifiedDefinitive,
+    required this.rotaryVariance,
+    required this.definitiveVariance,
+    required this.canReceive,
+    required this.breakdownMismatch,
+    required this.requiresReconciliation,
+  });
+
+  bool get isCreditNote => source.trim().toLowerCase() == 'creditnote';
+
+  /// Diferencia total (verificado - esperado).
+  double get totalVariance => verifiedTotal - expectedTotal;
+
+  static bool _toBool(dynamic v) =>
+      v == true || '$v'.trim().toLowerCase() == 'true';
+
+  factory ExpectedLine.fromJson(Map<String, dynamic> m) => ExpectedLine(
+    source: (m['Source'] ?? '').toString(),
+    expectedLineId: _toDouble(m['ExpectedLineId']).toInt(),
+    partNumberCode: (m['PartNumberCode'] ?? '').toString(),
+    description: (m['Description'] ?? '').toString(),
+    barCode: (m['BarCode'] ?? '').toString(),
+    uom: (m['UoMBase'] ?? '').toString(),
+    expectedTotal: _toDouble(m['ExpectedTotal']),
+    verifiedTotal: _toDouble(m['VerifiedTotal']),
+    remainingTotal: _toDouble(m['RemainingTotal']),
+    expectedRotary: _toDouble(m['ExpectedRotary']),
+    expectedDefinitive: _toDouble(m['ExpectedDefinitive']),
+    verifiedRotary: _toDouble(m['VerifiedRotary']),
+    verifiedDefinitive: _toDouble(m['VerifiedDefinitive']),
+    rotaryVariance: _toDouble(m['RotaryVariance']),
+    definitiveVariance: _toDouble(m['DefinitiveVariance']),
+    canReceive: _toBool(m['CanReceive']),
+    breakdownMismatch: _toBool(m['ExpectedBreakdownMismatch']),
+    requiresReconciliation: _toBool(m['RequiresReconciliation']),
+  );
+}
+
 /// Vale obtenido de POST /v1/verification/search-voucher (data.Voucher).
 class VoucherInfo {
   final String asnId;
@@ -134,9 +206,10 @@ class VoucherInfo {
   final String operator;
   final String centerId;
   final String warehouseId;
-  final String statusId; // IP = en proceso (descargando)
+  final String statusId; // IP = DESCARGANDO | PR | PG | TR | CA
   final String statusName;
   final List<VoucherProduct> products;
+  final List<ExpectedLine> expectedLines;
 
   // AsnData: solo viene cuando la verificación ya fue iniciada.
   final bool hasAsnData;
@@ -144,6 +217,10 @@ class VoucherInfo {
   final double? asnProductTemperature; // AsnData.TemperatureProd
   final String door; // ubicación / puerta
   final DateTime? startTime;
+
+  /// Fin de la verificación (AsnData.EndTime). Solo existe si el backend lo
+  /// devuelve; ver [_endKeys].
+  final DateTime? endTime;
 
   const VoucherInfo({
     required this.asnId,
@@ -155,16 +232,39 @@ class VoucherInfo {
     this.statusId = '',
     this.statusName = '',
     this.products = const [],
+    this.expectedLines = const [],
     this.hasAsnData = false,
     this.asnTemperature,
     this.asnProductTemperature,
     this.door = '',
     this.startTime,
+    this.endTime,
   });
 
   int get productCount => products.length;
 
-  /// La verificación ya fue iniciada: hay AsnData o el estatus es IP.
+  /// Posibles nombres del campo de fin dentro de AsnData (confirmar con
+  /// backend cuál es el real).
+  static const _endKeys = [
+    'EndTime',
+    'FinishTime',
+    'EndDate',
+    'FinishedAt',
+    'CloseTime',
+  ];
+
+  /// DESCARGANDO: único estatus que permite generar/continuar la verificación.
+  bool get isInProgress => statusId.trim().toUpperCase() == 'IP';
+  bool get canVerify => isInProgress;
+
+  /// Duración real de la verificación (null si falta inicio o fin).
+  Duration? get verificationDuration {
+    if (startTime == null || endTime == null) return null;
+    final d = endTime!.difference(startTime!);
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  /// Ya existen datos de inicio de verificación (AsnData con información).
   bool get isStarted {
     final hasTemperature =
         asnTemperature != null || asnProductTemperature != null;
@@ -174,27 +274,31 @@ class VoucherInfo {
     return hasTemperature || hasDoor || hasStartTime;
   }
 
+  static double? _parseTemp(dynamic v) {
+    final raw = v?.toString().trim() ?? '';
+    return raw.isEmpty ? null : double.tryParse(raw.replaceAll(',', '.'));
+  }
+
   factory VoucherInfo.fromJson(Map<String, dynamic> j) {
     final asn = j['AsnData'];
-
     final asnMap = asn is Map
         ? Map<String, dynamic>.from(asn)
         : <String, dynamic>{};
 
-    final tempRaw = asnMap['Temperature']?.toString().trim() ?? '';
+    final temperature = _parseTemp(asnMap['Temperature']);
+    final temperatureProd = _parseTemp(asnMap['TemperatureProd']);
     final doorRaw = asnMap['Door']?.toString().trim() ?? '';
     final startRaw = asnMap['StartTime']?.toString().trim() ?? '';
-
-    final temperature = tempRaw.isEmpty
-        ? null
-        : double.tryParse(tempRaw.replaceAll(',', '.'));
-
     final start = startRaw.isEmpty ? null : DateTime.tryParse(startRaw);
 
-    final tempProdRaw = asnMap['TemperatureProd']?.toString().trim() ?? '';
-    final temperatureProd = tempProdRaw.isEmpty
-        ? null
-        : double.tryParse(tempProdRaw.replaceAll(',', '.'));
+    DateTime? end;
+    for (final k in _endKeys) {
+      final raw = asnMap[k]?.toString().trim() ?? '';
+      if (raw.isNotEmpty) {
+        end = DateTime.tryParse(raw);
+        if (end != null) break;
+      }
+    }
 
     final hasRealAsnData =
         temperature != null ||
@@ -202,24 +306,19 @@ class VoucherInfo {
         doorRaw.isNotEmpty ||
         start != null;
 
-    // ExpectedTotal por línea: clave "Source|ExpectedLineId".
-    final totals = <String, double>{};
+    // ExpectedLines (se parsean una sola vez).
+    final lines = ((j['ExpectedLines'] as List?) ?? [])
+        .whereType<Map>()
+        .map((l) => ExpectedLine.fromJson(Map<String, dynamic>.from(l)))
+        .toList();
+
+    // Clave "Source|ExpectedLineId" para cruzar con Products.
+    final byKey = <String, Map<String, dynamic>>{};
     for (final l in ((j['ExpectedLines'] as List?) ?? []).whereType<Map>()) {
       final m = Map<String, dynamic>.from(l);
-      totals['${m['Source']}|${m['ExpectedLineId']}'] = _toDouble(
-        m['ExpectedTotal'],
-      );
+      byKey['${m['Source']}|${m['ExpectedLineId']}'] = m;
     }
 
-    // ExpectedLines por línea: clave "Source|ExpectedLineId".
-    final expectedLines = <String, Map<String, dynamic>>{};
-
-    for (final l in ((j['ExpectedLines'] as List?) ?? []).whereType<Map>()) {
-      final m = Map<String, dynamic>.from(l);
-
-      final key = '${m['Source']}|${m['ExpectedLineId']}';
-      expectedLines[key] = m;
-    }
     return VoucherInfo(
       asnId: (j['AsnId'] ?? j['ASNId'] ?? j['asnId'] ?? '').toString(),
       voucherId: (j['VoucherId'] ?? '-').toString(),
@@ -231,35 +330,31 @@ class VoucherInfo {
       statusName: (j['StatusName'] ?? '').toString(),
       products: ((j['Products'] as List?) ?? []).whereType<Map>().map((item) {
         final m = Map<String, dynamic>.from(item);
-
-        final key = '${m['Source']}|${m['ExpectedLineId']}';
-        final line = expectedLines[key] ?? {};
+        final line = byKey['${m['Source']}|${m['ExpectedLineId']}'] ?? {};
 
         return VoucherProduct.fromJson(
           m,
-
           expectedTotal: line.containsKey('ExpectedTotal')
               ? _toDouble(line['ExpectedTotal'])
               : null,
-
           expectedRotary: line.containsKey('ExpectedRotary')
               ? _toDouble(line['ExpectedRotary'])
               : null,
-
           expectedDefinitive: line.containsKey('ExpectedDefinitive')
               ? _toDouble(line['ExpectedDefinitive'])
               : null,
-
           verifiedRotary: _toDouble(line['VerifiedRotary']),
           verifiedDefinitive: _toDouble(line['VerifiedDefinitive']),
           verifiedTotal: _toDouble(line['VerifiedTotal']),
         );
       }).toList(),
+      expectedLines: lines,
       hasAsnData: hasRealAsnData,
       asnTemperature: temperature,
       asnProductTemperature: temperatureProd,
       door: doorRaw,
       startTime: start,
+      endTime: end,
     );
   }
 }

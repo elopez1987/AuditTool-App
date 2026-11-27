@@ -324,15 +324,26 @@ class VerificationService {
   }
 
   // CERRAR VALE
-  Future<Map<String, dynamic>> finishVoucher({required String asnId}) async {
+  Future<Map<String, dynamic>> finishVoucher({
+    required String asnId,
+    required bool canFinish,
+    String? reason,
+  }) async {
     try {
       final response = await _api.post(
         '${ApiConfig.baseUrl}/v1/verification/finish-voucher',
         auth: true,
-        body: {'AsnId': asnId},
+        body: {
+          'AsnId': asnId,
+          'CanFinish': canFinish,
+          'ShortageReason': reason,
+        },
       );
-
+      print(
+        'Request body: {AsnId: $asnId, CanFinish: $canFinish, ShortageReason: $reason}',
+      ); // Debugging line
       final decoded = jsonDecode(response.body);
+      print('Response body: ${response.body}'); // Debugging line
       if (decoded is Map<String, dynamic>) return decoded;
 
       return {

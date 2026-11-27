@@ -266,7 +266,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
         toast(
           context,
           'Producto fuera del vale',
-          'Se registrará como extra en la NC.',
+          'Se registrará en el apartado independiente de NC.',
           Icons.warning_amber_rounded,
           AppColors.pending,
         );
@@ -495,61 +495,685 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
     }
   }
 
+  /// función para formatear cantidades
+  String _formatQty(num value) {
+    final rounded = value.roundToDouble();
+
+    // Si no tiene decimales significativos, mostrar entero.
+    if ((value - rounded).abs() < 0.001) {
+      return rounded.toInt().toString();
+    }
+
+    // Conservar decimales reales, eliminando ceros innecesarios.
+    return value
+        .toStringAsFixed(3)
+        .replaceAll(RegExp(r'0+$'), '')
+        .replaceAll(RegExp(r'\.$'), '');
+  }
+
   // ── Cierre del vale ──
   /// Productos del vale que aún no alcanzan lo esperado.
   /// - StockRoute: ROTATIVA y DEFINITIVA por separado.
   /// - CreditNote: total capturado (rotativa + definitiva) vs ExpectedTotal,
   ///   porque su Rotary/Definitive vienen en 0.
-  int get _pendingCount => _v.products.where((p) {
-    if (p.isCreditNote) {
-      return !_done(_capturedTotal(p), p.expectedTotal);
-    }
-    return !_done(_captured('ROTATIVA', p), p.rotary) ||
-        !_done(_captured('DEFINITIVA', p), p.definitive);
-  }).length;
 
-  bool get _canFinish => _records.isNotEmpty && _pendingCount == 0;
+  double _verifiedFor(String mode, VoucherProduct p) {
+    final serverVerified = mode == 'ROTATIVA'
+        ? p.verifiedRotary
+        : p.verifiedDefinitive;
+
+    return serverVerified + _captured(mode, p);
+  }
+
+  double _remaining(double expected, double verified) {
+    final difference = expected - verified;
+    return difference > 0.001 ? difference : 0;
+  }
+
+  bool _matchesExpected(double expected, double verified) {
+    return (expected - verified).abs() <= 0.001;
+  }
+
+  /// Productos con diferencias pendientes de verificación.
+  List<VoucherProduct> get _pendingProducts {
+    return _v.products.where((p) {
+      if (p.isUnplanned) return false;
+
+      if (p.isCreditNote) {
+        final verified = p.verifiedTotal + _capturedTotal(p);
+        return !_matchesExpected(p.expectedTotal, verified);
+      }
+
+      final rot = _verifiedFor('ROTATIVA', p);
+      final def = _verifiedFor('DEFINITIVA', p);
+
+      return !_matchesExpected(p.expectedRotary, rot) ||
+          !_matchesExpected(p.expectedDefinitive, def);
+    }).toList();
+  }
+
+  int get _pendingCount => _pendingProducts.length;
+
+  bool get _canFinish => _records.isNotEmpty && _pendingCount > 0;
+
+  Future<String?> _showPendingDialog() async {
+    final controller = TextEditingController();
+    try {
+      final result = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) {
+              return Dialog(
+                backgroundColor: Colors.transparent,
+                insetPadding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 24,
+                ),
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.16),
+                        blurRadius: 30,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // ENCABEZADO
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFFFF7E8),
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(22),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFE7B8),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(
+                                Icons.inventory_2_outlined,
+                                color: Color(0xFFB7791F),
+                                size: 27,
+                              ),
+                            ),
+                            const SizedBox(width: 13),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Verificación incompleta',
+                                    style: TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF263238),
+                                    ),
+                                  ),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    'Existen productos pendientes de validar',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // CONTENIDO
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.pending_actions,
+                                    size: 18,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  const Text(
+                                    'PRODUCTOS POR COMPLETAR',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.7,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFE8E8),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      '${_pendingProducts.length} pendientes',
+                                      style: const TextStyle(
+                                        color: Color(0xFFDC2626),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 12),
+
+                              ..._pendingProducts.map((p) {
+                                final rotary = _verifiedFor('ROTATIVA', p);
+                                final definitive = _verifiedFor(
+                                  'DEFINITIVA',
+                                  p,
+                                );
+
+                                final rotaryMissing = p.expectedRotary - rotary;
+
+                                final definitiveMissing =
+                                    p.expectedDefinitive - definitive;
+
+                                final creditVerified =
+                                    p.verifiedTotal + _capturedTotal(p);
+
+                                final creditMissing =
+                                    p.expectedTotal - creditVerified;
+
+                                Widget quantityRow({
+                                  required String label,
+                                  required double expected,
+                                  required double verified,
+                                }) {
+                                  final difference = expected - verified;
+                                  final hasPending = difference.abs() > 0.001;
+
+                                  return Container(
+                                    margin: const EdgeInsets.only(top: 7),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF8FAFC),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            label,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF475569),
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          '${_formatQty(verified)} / ${_formatQty(expected)}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF334155),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Container(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 76,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: hasPending
+                                                ? const Color(0xFFFFE8E8)
+                                                : const Color(0xFFDCFCE7),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            difference > 0.001
+                                                ? 'Faltan ${_formatQty(difference)}'
+                                                : difference < -0.001
+                                                ? 'Excede ${_formatQty(difference.abs())}'
+                                                : 'Completo',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: hasPending
+                                                  ? const Color(0xFFDC2626)
+                                                  : const Color(0xFF15803D),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }
+
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(13),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    border: Border.all(
+                                      color: const Color(0xFFE2E8F0),
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            width: 34,
+                                            height: 34,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFEFF6FF),
+                                              borderRadius:
+                                                  BorderRadius.circular(9),
+                                            ),
+                                            child: const Icon(
+                                              Icons.inventory_2_outlined,
+                                              color: Color(0xFF2563EB),
+                                              size: 19,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  p.partNumberCode,
+                                                  style: const TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFF1E293B),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 3),
+                                                Text(
+                                                  p.description,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: Color(0xFF64748B),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+
+                                      const SizedBox(height: 10),
+
+                                      if (p.isCreditNote)
+                                        quantityRow(
+                                          label: 'Nota de crédito',
+                                          expected: p.expectedTotal,
+                                          verified: creditVerified,
+                                        )
+                                      else ...[
+                                        quantityRow(
+                                          label: 'Rotativa',
+                                          expected: p.expectedRotary,
+                                          verified: rotary,
+                                        ),
+                                        quantityRow(
+                                          label: 'Definitiva',
+                                          expected: p.expectedDefinitive,
+                                          verified: definitive,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              }),
+
+                              const SizedBox(height: 5),
+
+                              // COMENTARIO
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.edit_note,
+                                          size: 19,
+                                          color: Color(0xFF475569),
+                                        ),
+                                        const SizedBox(width: 7),
+                                        const Text(
+                                          'Motivo del cierre',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF334155),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        const Text(
+                                          '*',
+                                          style: TextStyle(
+                                            color: Colors.red,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 9),
+                                    TextField(
+                                      controller: controller,
+                                      maxLines: 3,
+                                      minLines: 3,
+                                      onChanged: (_) => setDialogState(() {}),
+                                      decoration: InputDecoration(
+                                        hintText: 'Explica por qué se cerrará el vale con productos pendientes...',
+                                        hintStyle: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF94A3B8),
+                                        ),
+                                        filled: true,
+                                        fillColor: Colors.white,
+                                        contentPadding: const EdgeInsets.all(
+                                          12,
+                                        ),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          borderSide: const BorderSide(
+                                            color: Color(0xFFCBD5E1),
+                                          ),
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          borderSide: const BorderSide(
+                                            color: Color(0xFFCBD5E1),
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          borderSide: const BorderSide(
+                                            color: Color(0xFF2563EB),
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    const Text(
+                                      'Es obligatorio indicar el motivo para continuar.',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: Color(0xFF94A3B8),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // BOTONES
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                ),
+                                child: const Text('Regresar'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: FilledButton.icon(
+                                onPressed: controller.text.trim().isEmpty
+                                    ? null
+                                    : () => Navigator.pop(
+                                        ctx,
+                                        controller.text.trim(),
+                                      ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF2563EB),
+                                  disabledBackgroundColor: const Color(
+                                    0xFFCBD5E1,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.check_circle_outline,
+                                  size: 18,
+                                ),
+                                label: const Text(
+                                  'Confirmar cierre',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+      return result;
+    } finally {
+      print('Dialog closed, disposing controller');
+      //controller.dispose();
+    }
+  }
+
+  Widget _pendingLine(String mode, double expected, double verified) {
+    final remaining = expected - verified;
+    final complete = remaining.abs() <= 0.001;
+
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            mode,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+          ),
+        ),
+        Text(
+          '${fmtQty(verified)} / ${fmtQty(expected)}',
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          complete
+              ? 'Completo'
+              : remaining > 0
+              ? 'Faltan ${fmtQty(remaining)}'
+              : 'Excede ${fmtQty(remaining.abs())}',
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            color: complete ? AppColors.pass : AppColors.red,
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _buildFinishComment() {
+    final pending = _pendingProducts;
+
+    if (pending.isEmpty) {
+      return '';
+    }
+
+    final comments = <String>[];
+
+    for (final p in pending) {
+      final rotaryExpected = p.expectedRotary;
+      final rotaryVerified = _verifiedFor('ROTATIVA', p);
+
+      final definitiveExpected = p.expectedDefinitive;
+      final definitiveVerified = _verifiedFor('DEFINITIVA', p);
+
+      final details = <String>[];
+
+      if ((rotaryExpected - rotaryVerified).abs() > 0.001) {
+        final difference = rotaryExpected - rotaryVerified;
+
+        details.add(
+          difference > 0
+              ? 'Rotativa: faltan ${difference.toStringAsFixed(3)}'
+              : 'Rotativa: excede ${difference.abs().toStringAsFixed(3)}',
+        );
+      }
+
+      if ((definitiveExpected - definitiveVerified).abs() > 0.001) {
+        final difference = definitiveExpected - definitiveVerified;
+
+        details.add(
+          difference > 0
+              ? 'Definitiva: faltan ${difference.toStringAsFixed(3)}'
+              : 'Definitiva: excede ${difference.abs().toStringAsFixed(3)}',
+        );
+      }
+
+      if (p.isCreditNote) {
+        final difference =
+            p.expectedTotal - (p.verifiedTotal + _capturedTotal(p));
+
+        details
+          ..clear()
+          ..add(
+            difference > 0
+                ? 'Nota de crédito: faltan ${difference.toStringAsFixed(3)}'
+                : 'Nota de crédito: excede ${difference.abs().toStringAsFixed(3)}',
+          );
+      }
+
+      if (details.isNotEmpty) {
+        comments.add(
+          '${p.partNumberCode} - ${p.description}: ${details.join(', ')}',
+        );
+      }
+    }
+
+    return comments.join('\n');
+  }
 
   Future<void> _finishVoucher() async {
-    if (_finishing || _saving) return;
+    // TRUE = existen productos pendientes.
+    // FALSE = todos los productos están verificados.
+    final canFinish = _pendingCount > 0;
 
-    // Bloqueo: no se puede cerrar si falta algo por verificar.
-    // (No se revela cuánto falta, para mantener la verificación a ciegas.)
-    if (!_canFinish) {
-      toast(
-        context,
-        'Aún no puedes cerrar el vale',
-        'Todavía hay productos pendientes por verificar.',
-        Icons.lock_outline,
-        AppColors.pending,
-      );
-      return;
+    String comment = '';
+
+    // Si hay productos faltantes, solicitar confirmación y comentario.
+    if (canFinish) {
+      final result = await _showPendingDialog();
+
+      // El usuario canceló.
+      if (result == null || !mounted) return;
+
+      comment = result.trim();
+
+      // El comentario es obligatorio cuando existen pendientes.
+      if (comment.isEmpty) {
+        toast(
+          context,
+          'Comentario obligatorio',
+          'Debes indicar por qué cierras el vale con productos faltantes.',
+          Icons.warning_amber_rounded,
+          AppColors.pending,
+        );
+        return;
+      }
     }
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cerrar vale'),
-        content: const Text(
-          'Ya no hay pendientes por verificar. ¿Deseas cerrar el vale?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cerrar vale'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    if (!mounted) return;
 
     setState(() => _finishing = true);
-    final result = await VerificationService().finishVoucher(asnId: _v.asnId);
+
+    final result = await VerificationService().finishVoucher(
+      asnId: _v.asnId,
+      canFinish: canFinish,
+      reason: canFinish ? comment : 'Cierre de vale',
+    );
+
     if (!mounted) return;
+
     setState(() => _finishing = false);
 
     if (result['success'] == true) {
@@ -560,10 +1184,8 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
         Icons.check_circle,
         AppColors.pass,
       );
-      Navigator.pop(
-        context,
-        true,
-      ); // true => la pantalla anterior puede refrescar
+
+      Navigator.pop(context, true);
     } else {
       toast(
         context,
@@ -574,7 +1196,6 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       );
     }
   }
-
   // ═════════════════════════ UI ═════════════════════════
 
   @override
@@ -892,61 +1513,150 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
   // ── Card de Nota de Crédito: solo se dibuja si hay productos NC ──
   // Mantiene la verificación a ciegas: no muestra cantidades, solo si ya
   // se capturó algo de ese producto. Al tocar uno, lo selecciona.
+
   Widget _creditNoteCard() {
     final list = _creditNoteProducts;
+
     if (list.isEmpty) return const SizedBox.shrink();
 
-    return card(
-      pad: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F3FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF8B5CF6), width: 1.2),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.receipt_long, size: 14, color: AppColors.blue),
-              const SizedBox(width: 6),
-              Text(
-                'NOTA DE CRÉDITO (${list.length})',
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.blue,
-                  letterSpacing: .5,
+              const Icon(
+                Icons.receipt_long,
+                color: Color(0xFF7C3AED),
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'NOTAS DE CRÉDITO',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF6D28D9),
+                    letterSpacing: .5,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEDE9FE),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '${list.length} productos',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF6D28D9),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
+
+          const SizedBox(height: 5),
+
+          const Text(
+            'Productos correspondientes a devoluciones o notas de crédito. '
+            'Se verifican independientemente del vale normal.',
+            style: TextStyle(fontSize: 10, color: Color(0xFF6B5B85)),
+          ),
+
+          const SizedBox(height: 10),
+
           for (final p in list)
             Builder(
               builder: (_) {
-                final captured = _capturedTotal(p) > 0;
                 final selected = _product != null && _same(_product!, p);
+
+                final verified = p.verifiedTotal + _capturedTotal(p);
+
+                final complete = _matchesExpected(p.expectedTotal, verified);
+
                 return InkWell(
                   onTap: () => _select(p),
+                  borderRadius: BorderRadius.circular(9),
                   child: Container(
-                    color: selected ? AppColors.blueLight : Colors.transparent,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    margin: const EdgeInsets.only(bottom: 7),
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: selected ? const Color(0xFFEDE9FE) : Colors.white,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(
+                        color: selected
+                            ? const Color(0xFF7C3AED)
+                            : const Color(0xFFDDD6FE),
+                      ),
+                    ),
                     child: Row(
                       children: [
+                        const Icon(
+                          Icons.assignment_return_outlined,
+                          color: Color(0xFF7C3AED),
+                          size: 21,
+                        ),
+                        const SizedBox(width: 9),
+
                         Expanded(
-                          child: Text(
-                            p.description,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.grayDeep,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.grayDeep,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'SKU: ${p.partNumberCode}',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontFamily: 'monospace',
+                                  color: AppColors.grayText,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                complete
+                                    ? 'Verificación completa'
+                                    : 'Pendiente de verificar',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: complete
+                                      ? AppColors.pass
+                                      : AppColors.pending,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+
                         Icon(
-                          captured
+                          complete
                               ? Icons.check_circle
                               : Icons.radio_button_unchecked,
-                          size: 16,
-                          color: captured ? AppColors.pass : AppColors.grayText,
+                          color: complete
+                              ? AppColors.pass
+                              : const Color(0xFF8B5CF6),
+                          size: 19,
                         ),
                       ],
                     ),
@@ -1741,42 +2451,6 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Siempre visible; se ve deshabilitado mientras haya pendientes y,
-        // si se toca, _finishVoucher avisa y NO cierra.
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: _canFinish
-                  ? AppColors.red
-                  : AppColors.grayMedium,
-              foregroundColor: _canFinish ? Colors.white : AppColors.grayDark,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: (_finishing || _saving) ? null : _finishVoucher,
-            icon: _finishing
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Icon(
-                    _canFinish ? Icons.task_alt : Icons.lock_outline,
-                    size: 16,
-                  ),
-            label: const Text(
-              'CERRAR VALE',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -1830,6 +2504,40 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: _canFinish
+                  ? AppColors.red
+                  : AppColors.grayMedium,
+              foregroundColor: _canFinish ? Colors.white : AppColors.grayDark,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: (_finishing || _saving) ? null : _finishVoucher,
+            icon: _finishing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Icon(
+                    _canFinish ? Icons.task_alt : Icons.lock_outline,
+                    size: 16,
+                  ),
+            label: const Text(
+              'CERRAR VALE',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          ),
         ),
       ],
     ),
