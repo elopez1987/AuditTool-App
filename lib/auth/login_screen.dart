@@ -1,3 +1,4 @@
+import 'package:audit_tool/auth/session.dart';
 import 'package:audit_tool/core/api_config.dart';
 import 'package:flutter/material.dart';
 
@@ -52,7 +53,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
     // 1. Validar usuario especial offline
     if (username == _offlineUser && password == _offlinePassword) {
+      SessionStore.startMasterSession();
       if (!mounted) return;
+
       Navigator.of(context)
           .pushReplacement(MaterialPageRoute(builder: (_) => const HomePage()));
       return;

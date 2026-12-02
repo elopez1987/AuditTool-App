@@ -23,7 +23,7 @@ class Session {
   final String refreshToken;
   final String tokenType;
   final DateTime expiresAt;
-  final List<dynamic> permissions;
+  final List<String> permissions;
   final Map<String, dynamic> parameters;
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
@@ -32,25 +32,35 @@ class Session {
   String get authorizationHeader => '$tokenType $accessToken';
 
   /// Construye la sesión a partir del campo "data" de la respuesta del login.
+
   factory Session.fromLoginData(Map<String, dynamic> data) {
     final user = (data['user'] as Map?)?.cast<String, dynamic>() ?? {};
-    final auth = (data['auth'] as Map).cast<String, dynamic>();
+
+    final auth = (data['auth'] as Map?)?.cast<String, dynamic>() ?? {};
+
     final expiresIn = (auth['expiresIn'] as num?)?.toInt() ?? 3600;
+
+    // Convertir correctamente los permisos del JSON.
+    final permissions =
+        (data['permissions'] as List?)?.whereType<String>().toList() ??
+        <String>[];
+
+    // Convertir parámetros.
+    final parameters =
+        (data['parameters'] as Map?)?.cast<String, dynamic>() ?? {};
 
     return Session(
       name: user['name'] as String? ?? '',
       centerId: user['centerId'] as String? ?? '',
       centerName: user['centerName'] as String? ?? '',
-      accessToken: auth['accessToken'] as String,
+      accessToken: auth['accessToken'] as String? ?? '',
       refreshToken: auth['refreshToken'] as String? ?? '',
       tokenType: auth['tokenType'] as String? ?? 'Bearer',
       expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
-      permissions: (data['permissions'] as List?) ?? const [],
-      parameters:
-          (data['parameters'] as Map?)?.cast<String, dynamic>() ?? const {},
+      permissions: permissions,
+      parameters: parameters,
     );
   }
-
   Map<String, dynamic> toJson() => {
     'name': name,
     'centerId': centerId,
@@ -71,7 +81,8 @@ class Session {
     refreshToken: j['refreshToken'] as String? ?? '',
     tokenType: j['tokenType'] as String? ?? 'Bearer',
     expiresAt: DateTime.parse(j['expiresAt'] as String),
-    permissions: (j['permissions'] as List?) ?? const [],
+    permissions:
+        (j['permissions'] as List?)?.whereType<String>().toList() ?? const [],
     parameters: (j['parameters'] as Map?)?.cast<String, dynamic>() ?? const {},
   );
 }
@@ -88,6 +99,24 @@ class SessionStore {
   /// true solo si la sesión actual es la del usuario especial offline.
   static bool get isMaster =>
       currentUsername.trim().toLowerCase() == masterUser;
+  //validacion de permisos para los usuarios al inicio de sesión
+
+  /// Verifica si el usuario tiene un permiso específico.
+  static bool hasPermission(String permission) {
+    if (isMaster) return true;
+
+    return current?.permissions.contains(permission) ?? false;
+  }
+
+  /// Verifica si tiene al menos uno de los permisos indicados.
+  static bool hasAnyPermission(List<String> permissions) {
+    return permissions.any(hasPermission);
+  }
+
+  /// Verifica si tiene todos los permisos indicados.
+  static bool hasAllPermissions(List<String> permissions) {
+    return permissions.every(hasPermission);
+  }
 
   /// Sesión local para auditor.master: no toca la API ni el almacenamiento seguro.
   static void startMasterSession() {

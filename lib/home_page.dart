@@ -38,6 +38,7 @@ class _HomePageState extends State<HomePage> {
  */
 
 import 'package:audit_tool/api_connect_lala/coupon_change.dart';
+import 'package:audit_tool/auth/session.dart';
 import 'package:audit_tool/test_lala/main_mockup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -66,36 +67,53 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final screens = [const ValeScreen(), CuponsScreen()];
+    final username = SessionStore.currentUsername.trim();
+
+    final esAuditorMaster =
+        username.toLowerCase() == SessionStore.masterUser.toLowerCase();
+
+    print('Usuario actual: $username');
+    print('Es auditor master: $esAuditorMaster');
+
+    final screens = esAuditorMaster
+        ? <Widget>[const ValeScreen()]
+        : <Widget>[CuponsScreen()];
+
+    final items = esAuditorMaster
+        ? const [
+            BottomNavigationBarItem(
+              icon: Icon(Icons.card_giftcard),
+              label: 'Vale',
+            ),
+          ]
+        : const [
+            BottomNavigationBarItem(
+              icon: Icon(Icons.confirmation_number),
+              label: 'Cupones',
+            ),
+          ];
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         body: screens[_selectedIndex],
 
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (index) {
-            setState(() {
-              _selectedIndex = index;
-            });
-          },
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: const Color(0xFFE30613),
-          unselectedItemColor: Colors.grey,
-          backgroundColor: Colors.white,
-          elevation: 10,
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.card_giftcard),
-              label: 'Vale',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.confirmation_number),
-              label: 'Cupones',
-            ),
-          ],
-        ),
+        bottomNavigationBar: items.length >= 2
+            ? BottomNavigationBar(
+                currentIndex: _selectedIndex,
+                onTap: (index) {
+                  setState(() {
+                    _selectedIndex = index;
+                  });
+                },
+                type: BottomNavigationBarType.fixed,
+                selectedItemColor: const Color(0xFFE30613),
+                unselectedItemColor: Colors.grey,
+                backgroundColor: Colors.white,
+                elevation: 10,
+                items: items,
+              )
+            : null,
       ),
     );
   }

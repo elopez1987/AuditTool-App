@@ -39,7 +39,6 @@ class CaptureRecord {
     this.photo = false,
   }) : at = DateTime.now();
 
-  bool get isExtra => product.isUnplanned;
   bool get isCreditNote => product.isCreditNote;
 }
 
@@ -80,7 +79,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
   final List<CaptureRecord> _records = [];
 
   String _mode = 'ROTATIVA';
-  bool _scanMode = true, _photo = false, _isExtra = false;
+  bool _scanMode = true, _photo = false;
   VoucherProduct? _product;
   String? _eSku, _eQty, _eMotivo;
   File? _photoFile;
@@ -221,21 +220,24 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
     setState(() {
       _eSku = null;
       _product = p;
-      _isExtra = false;
     });
     _qtyF.requestFocus();
   }
 
+  /// Busca el producto dentro del vale. Si no pertenece al vale, se rechaza:
+  /// `_product` queda en null y no se puede guardar.
   void _lookup() {
     final e = _vSku();
     VoucherProduct? p;
-    var extra = false;
     String? err = e;
+    var notInVoucher = false;
 
     if (e == null) {
       final code = _sku.text.trim().toUpperCase();
+
       // 1) Coincidencia exacta de UPC / SKU dentro del vale.
       var found = _v.products.where((x) => x.matches(code)).toList();
+
       // 2) Digitado: búsqueda por descripción.
       if (found.isEmpty && !_scanMode) {
         found = _v.products.where((x) => x.matchesText(code)).toList();
@@ -244,13 +246,15 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
           found = const [];
         }
       }
+
       if (err == null) {
         if (found.isNotEmpty) {
           p = found.first;
           if (!_scanMode) _sku.text = p.partNumberCode;
         } else {
-          extra = true;
-          p = VoucherProduct.unplanned(code);
+          // Producto fuera del vale: NO se permite verificar.
+          err = 'Este producto no pertenece al vale. No se puede verificar.';
+          notInVoucher = true;
         }
       }
     }
@@ -258,19 +262,21 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
     setState(() {
       _eSku = err;
       _product = p;
-      _isExtra = extra;
     });
 
+    if (notInVoucher) {
+      toast(
+        context,
+        'Producto no incluido en el vale',
+        'No se puede verificar un producto que no pertenece al vale.',
+        Icons.block,
+        AppColors.red,
+      );
+      return;
+    }
+
     if (err == null && p != null) {
-      if (extra) {
-        toast(
-          context,
-          'Producto fuera del vale',
-          'Se registrará en el apartado independiente de NC.',
-          Icons.warning_amber_rounded,
-          AppColors.pending,
-        );
-      } else if (p.isCreditNote) {
+      if (p.isCreditNote) {
         toast(
           context,
           'Producto de Nota de Crédito',
@@ -296,16 +302,17 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       final code = await ScannerService.scan();
       if (code == null) return;
       _sku.text = code;
-      _lookup();
-      final ok = _eSku == null;
+      _lookup(); // si no pertenece al vale, _lookup ya muestra su propio toast
       if (!mounted) return;
-      toast(
-        context,
-        ok ? 'SKU Escaneado' : 'Código no reconocido',
-        'Código: $code',
-        ok ? Icons.qr_code_2 : Icons.warning_amber_rounded,
-        ok ? AppColors.pass : AppColors.pending,
-      );
+      if (_eSku == null) {
+        toast(
+          context,
+          'SKU Escaneado',
+          'Código: $code',
+          Icons.qr_code_2,
+          AppColors.pass,
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       toast(
@@ -359,7 +366,6 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       _sku.clear();
       _qty.clear();
       _product = null;
-      _isExtra = false;
       _motivo = null;
       _photo = false;
       _photoFile = null;
@@ -392,6 +398,21 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       );
       return;
     }
+
+    final p = _product!;
+
+    // Seguridad extra: nunca se guarda un producto fuera del vale.
+    if (p.isUnplanned) {
+      toast(
+        context,
+        'Producto no permitido',
+        'Este producto no pertenece al vale.',
+        Icons.block,
+        AppColors.red,
+      );
+      return;
+    }
+
     setState(() {
       _eQty = _vQty();
       _eMotivo = (_mode == 'DEFINITIVA' && _motivo == null)
@@ -409,17 +430,15 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       return;
     }
 
-    final p = _product!;
     final entered = _qtyValue!;
     final isDef = _mode == 'DEFINITIVA';
     final hadPhoto = _photo && _photoFile != null;
-    final motivoName = p.isUnplanned
-        ? 'Producto no incluido en el vale'
-        : (_categories
-                  .where((c) => c.categoryId == _motivo)
-                  .map((c) => c.categoryName)
-                  .firstOrNull ??
-              '');
+    final motivoName =
+        _categories
+            .where((c) => c.categoryId == _motivo)
+            .map((c) => c.categoryName)
+            .firstOrNull ??
+        '';
 
     setState(() => _saving = true);
 
@@ -473,10 +492,10 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       // Mensaje neutro: no indica si la cantidad coincide, falta o excede.
       toast(
         context,
-        p.isUnplanned ? 'Producto extra registrado' : 'Captura registrada',
+        'Captura registrada',
         '${fmtQty(entered)} · ${p.description} ($_mode)',
-        p.isUnplanned ? Icons.warning_amber_rounded : Icons.check_circle,
-        p.isUnplanned ? AppColors.pending : AppColors.pass,
+        Icons.check_circle,
+        AppColors.pass,
       );
 
       _clear(silent: true);
@@ -694,16 +713,8 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
                                   p,
                                 );
 
-                                final rotaryMissing = p.expectedRotary - rotary;
-
-                                final definitiveMissing =
-                                    p.expectedDefinitive - definitive;
-
                                 final creditVerified =
                                     p.verifiedTotal + _capturedTotal(p);
-
-                                final creditMissing =
-                                    p.expectedTotal - creditVerified;
 
                                 Widget quantityRow({
                                   required String label,
@@ -1034,8 +1045,8 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       );
       return result;
     } finally {
-      print('Dialog closed, disposing controller');
-      //controller.dispose();
+      // El controller no se libera aquí a propósito: el diálogo aún puede
+      // estar animando su cierre y disponerlo causaría errores.
     }
   }
 
@@ -1133,7 +1144,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
     return comments.join('\n');
   }
 
-  Future<void> _finishVoucher() async {
+  /*  Future<void> _finishVoucher() async {
     // TRUE = existen productos pendientes.
     // FALSE = todos los productos están verificados.
     final canFinish = _pendingCount > 0;
@@ -1169,7 +1180,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
     final result = await VerificationService().finishVoucher(
       asnId: _v.asnId,
       canFinish: canFinish,
-      reason: canFinish ? comment : 'Cierre de vale',
+      reason: canFinish ? comment : '',
     );
 
     if (!mounted) return;
@@ -1195,7 +1206,87 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
         AppColors.red,
       );
     }
+  } */
+
+  Future<void> _finishVoucher() async {
+    // La validación se realiza contra ExpectedLines.
+    // TRUE = existen cantidades pendientes.
+    // FALSE = todas las líneas están verificadas.
+    final hasPending = _v.pendingLineCount > 0;
+
+    String comment = '';
+
+    // Si existen cantidades pendientes, solicitar confirmación.
+    if (hasPending) {
+      final result = await _showPendingDialog();
+
+      // El usuario canceló.
+      if (result == null || !mounted) return;
+
+      comment = result.trim();
+
+      // El comentario es obligatorio.
+      if (comment.isEmpty) {
+        toast(
+          context,
+          'Comentario obligatorio',
+          'Debes indicar por qué cierras el vale con productos faltantes.',
+          Icons.warning_amber_rounded,
+          AppColors.pending,
+        );
+        return;
+      }
+    }
+
+    if (!mounted) return;
+
+    setState(() => _finishing = true);
+
+    try {
+      final result = await VerificationService().finishVoucher(
+        asnId: _v.asnId,
+        canFinish: hasPending,
+        reason: hasPending ? comment : '',
+      );
+
+      if (!mounted) return;
+
+      if (result['success'] == true) {
+        toast(
+          context,
+          'Vale cerrado',
+          'La verificación se finalizó correctamente.',
+          Icons.check_circle,
+          AppColors.pass,
+        );
+
+        Navigator.pop(context, true);
+      } else {
+        toast(
+          context,
+          'No se pudo cerrar el vale',
+          '${result['message'] ?? 'Intenta de nuevo.'}',
+          Icons.error_outline,
+          AppColors.red,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      toast(
+        context,
+        'Error al cerrar el vale',
+        'Ocurrió un problema al finalizar la verificación.',
+        Icons.error_outline,
+        AppColors.red,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _finishing = false);
+      }
+    }
   }
+
   // ═════════════════════════ UI ═════════════════════════
 
   @override
@@ -1729,7 +1820,6 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
                   setState(() {
                     _eSku = null;
                     _product = null;
-                    _isExtra = false;
                   });
                   // Escaneo: busca solo con un código de barras completo.
                   if (_scanMode &&
@@ -1833,25 +1923,6 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
               ],
             ),
           ),
-        if (_product != null && _isExtra)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(top: 8),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF7ED),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.pending),
-            ),
-            child: const Text(
-              'Este producto NO está en el vale. Se guardará como extra en la NC y no modificará lo planeado.',
-              style: TextStyle(
-                fontSize: 11,
-                color: AppColors.pending,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
         if (_product != null && _product!.isCreditNote)
           Container(
             width: double.infinity,
@@ -1922,8 +1993,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
             ),
           ),
         if (_product != null) _scannedNotice(),
-        if (kShowExpectedQuantities && _product != null && !_isExtra)
-          ..._expectedBlock(),
+        if (kShowExpectedQuantities && _product != null) ..._expectedBlock(),
       ],
     ),
   );
@@ -1960,6 +2030,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
   }
 
   // ── Esperado / capturado / por contar en ROTATIVA y DEFINITIVA ──
+  // Solo con kShowExpectedQuantities = true (depuración).
   List<Widget> _expectedBlock() {
     final p = _product!;
 
@@ -2044,7 +2115,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
           ),
           child: Text(
             _done(gotNow, expNow)
-                ? '⚠️ Este SKU ya completó lo esperado en $_mode (${fmtQty(gotNow)} de ${fmtQty(expNow)}). Lo que captures se enviará a NC.'
+                ? '⚠️ Este SKU ya completó lo esperado en $_mode (${fmtQty(gotNow)} de ${fmtQty(expNow)}).'
                 : '⚠️ Este SKU ya tiene ${fmtQty(gotNow)} registradas en $_mode (faltan ${fmtQty(expNow - gotNow)}).',
             style: const TextStyle(
               fontSize: 11,
@@ -2349,6 +2420,8 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
   );
 
   // ── Lo que el auditor ha capturado (sin esperados ni diferencias) ──
+  // Actualmente desactivado en build(); se deja por si se quiere reactivar.
+  // ignore: unused_element
   Widget _capturesCard() => card(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2381,7 +2454,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
                         ),
                       ),
                       Text(
-                        '${r.mode} · ${fmtQty(r.qty)}${r.isExtra ? ' · EXTRA' : ''}${r.isCreditNote ? ' · NC' : ''}',
+                        '${r.mode} · ${fmtQty(r.qty)}${r.isCreditNote ? ' · NC' : ''}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: AppColors.grayText,

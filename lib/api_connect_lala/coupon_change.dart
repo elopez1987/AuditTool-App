@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:audit_tool/%20travel/AvailableVauchersScreen.dart';
 import 'package:audit_tool/AppHeaderScreen.dart';
 import 'package:audit_tool/api_connect_lala/verification_models.dart';
+import 'package:audit_tool/api_connect_lala/voucher_rotary_receipt_screen.dart';
 import 'package:audit_tool/api_connect_lala/voucher_start_screen.dart';
+import 'package:audit_tool/auth/session.dart';
 
 import 'package:audit_tool/core/theme/app_theme.dart';
 
@@ -307,14 +309,59 @@ class _CuponsScreenState extends State<CuponsScreen> {
       AppColors.pass,
     );
 
-    // Con el AsnId y los productos pasamos a ubicación + inicio de verificación.
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => VoucherStartScreen(voucher: info)),
-    );
+    // Obtener estatus directamente del modelo VoucherInfo.
+    final status = info.statusId.trim().toUpperCase();
 
-    // Al volver (la verificación terminó o se canceló) se deja listo para otro vale.
+    // Validar permiso de sesión.
+    final hasPermission = SessionStore.hasPermission(
+      'verification.start-count-validation',
+    );
+    print('Estatus del vale: $status');
+    print('Usuario tiene permiso: $hasPermission');
+    if (status == 'PR' && hasPermission) {
+      print('se envia a validacion rotativa lala');
+      print('SE envia a la pantalla de VoucherRotaryReceiptScreen');
+      print(
+        'Se genera el inicio de verificacion ya sea aqui o en ->VoucherRotaryReceiptScreen',
+      );
+      setState(() => _loading = true);
+      final r = await VerificationService().startCountValidation(
+        asnId: info.asnId,
+      );
+
+      if (!mounted) return;
+      setState(() => _loading = false);
+
+      if (r['success'] != true) {
+        toast(
+          context,
+          'No se pudo iniciar',
+          r['message']?.toString() ?? 'Error al iniciar la validación.',
+          Icons.error_outline,
+          AppColors.red,
+        );
+        return; // No navega si falló
+      }
+      //Se genera la verificacion por parte de LALA
+
+      // Usuario autorizado: recepción de rotativa.
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => VoucherRotaryReceiptScreen(voucher: info),
+        ),
+      );
+    } else {
+      print('se envia USUARIOS NORMALES SOLO OCN INICIATIVA');
+      // Usuarios sin permiso o vales con otro estatus.
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => VoucherStartScreen(voucher: info)),
+      );
+    }
+
     if (!mounted) return;
+
     setState(() {
       _c.clear();
       _err = null;

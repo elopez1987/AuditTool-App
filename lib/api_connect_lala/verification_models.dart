@@ -253,8 +253,8 @@ class VoucherInfo {
     'CloseTime',
   ];
 
-  /// DESCARGANDO: único estatus que permite generar/continuar la verificación.
-  bool get isInProgress => statusId.trim().toUpperCase() == 'IP';
+  /// DESCARGANDO: únicos estatus que permiten generar/continuar la verificación.
+  bool get isInProgress => ['IP', 'PG'].contains(statusId.trim().toUpperCase());
   bool get canVerify => isInProgress;
 
   /// Duración real de la verificación (null si falta inicio o fin).
@@ -263,6 +263,17 @@ class VoucherInfo {
     final d = endTime!.difference(startTime!);
     return d.isNegative ? Duration.zero : d;
   }
+
+  /// Líneas que todavía tienen cantidades pendientes.
+  List<ExpectedLine> get pendingLines {
+    return expectedLines.where((line) => line.remainingTotal > 0.0001).toList();
+  }
+
+  /// Cantidad de líneas pendientes.
+  int get pendingLineCount => pendingLines.length;
+
+  /// Indica si todas las líneas fueron verificadas.
+  bool get allLinesVerified => pendingLineCount == 0;
 
   /// Ya existen datos de inicio de verificación (AsnData con información).
   bool get isStarted {

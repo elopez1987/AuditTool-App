@@ -41,12 +41,15 @@ class _VoucherStartScreenState extends State<VoucherStartScreen> {
   Timer? _ticker;
 
   VoucherInfo get _v => widget.voucher;
-  bool get _alreadyStarted => _v.isStarted;
+  // Solo en IP (DESCARGANDO) se puede iniciar/continuar la verificación.
+  bool get _alreadyStarted => _v.canVerify && _v.isStarted;
   bool get _started => _startedAt != null;
 
   @override
   void initState() {
     super.initState();
+    // Otros estatus: pantalla informativa, sin ticker ni catálogo.
+    if (!_v.canVerify) return;
     if (_alreadyStarted) {
       // Datos reales que ya existen en el servidor (AsnData).
       _startedAt = _v.startTime ?? DateTime.now();
@@ -132,7 +135,7 @@ class _VoucherStartScreenState extends State<VoucherStartScreen> {
 
   // ── POST /v1/verification/start-voucher ──
   Future<void> _start() async {
-    if (_starting || _started) return;
+    if (!_v.canVerify || _starting || _started) return;
     setState(() {
       _eLocation = _selected == null ? 'Selecciona una ubicación.' : null;
       _eThermo = _vTemp(_thermo);
@@ -696,8 +699,432 @@ class _VoucherStartScreenState extends State<VoucherStartScreen> {
     );
   }
 
+  // ═══════════ MODO INFORMATIVO (estatus distinto de IP) ═══════════
+
+  // Número sin ceros sobrantes: 24.00 → 24, 9.50 → 9.5
+  String _n(double v) =>
+      v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+
+  String _fecha(DateTime? d) =>
+      d == null ? '—' : '${_two(d.day)}/${_two(d.month)}/${d.year} ${_hora(d)}';
+
+  Color _statusColor() {
+    switch (_v.statusId.trim().toUpperCase()) {
+      case 'TR':
+        return AppColors.pass;
+      case 'CA':
+        return AppColors.red;
+      case 'PR':
+      case 'PG':
+        return AppColors.pending;
+      default:
+        return AppColors.grayText;
+    }
+  }
+
+  String _statusText() {
+    if (_v.statusName.trim().isNotEmpty) return _v.statusName;
+    switch (_v.statusId.trim().toUpperCase()) {
+      case 'PR':
+        return 'PREDESCARGA';
+      case 'CA':
+        return 'CANCELADO';
+      case 'TR':
+        return 'DESCARGADO';
+      case 'PG':
+        return 'PROGRAMADO';
+      default:
+        return _v.statusId.isEmpty ? '-' : _v.statusId;
+    }
+  }
+
+  // Duración FIJA (inicio → fin). Nunca usa DateTime.now(), así no corre.
+  String _durationText() {
+    final d = _v.verificationDuration;
+    if (d != null) return _dur(d);
+    return _v.startTime == null ? '—' : 'No disponible';
+  }
+
+  Widget _statusBanner() {
+    final c = _statusColor();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: c.withOpacity(.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.withOpacity(.5)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 18, color: c),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'ESTATUS: ${_statusText()}',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: c,
+              ),
+            ),
+          ),
+          const Text(
+            'Solo consulta',
+            style: TextStyle(fontSize: 10, color: AppColors.grayText),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tripCard() {
+    final hasTrip = _v.isStarted;
+    final warn =
+        (_v.asnTemperature ?? 0) > 4.0 || (_v.asnProductTemperature ?? 0) > 4.0;
+    return card(
+      accent: true,
+      pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'DATA INFORMATIVA DEL VIAJE',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: AppColors.grayText,
+              letterSpacing: .8,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _cell('RUTA', _v.route),
+              const SizedBox(width: 10),
+              _cell('OPERADOR', _v.operator),
+            ],
+          ),
+          const Divider(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _cell('UBICACIÓN', _v.door.isEmpty ? '-' : _v.door),
+              const SizedBox(width: 10),
+              _cell('PRODUCTOS', '${_v.productCount}'),
+            ],
+          ),
+          const Divider(height: 16),
+          if (!hasTrip)
+            const Text(
+              'Este vale aún no tiene una verificación registrada.',
+              style: TextStyle(fontSize: 12, color: AppColors.grayText),
+            )
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _cell('INICIO', _fecha(_v.startTime)),
+                const SizedBox(width: 10),
+                _cell('FIN', _fecha(_v.endTime)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(
+                  Icons.timer_outlined,
+                  size: 14,
+                  color: AppColors.blue,
+                ),
+                const SizedBox(width: 4),
+                const Text(
+                  'DURACIÓN  ',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.grayText,
+                    letterSpacing: .5,
+                  ),
+                ),
+                Text(
+                  _durationText(),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.blue,
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+            Row(
+              children: [
+                _tempTile('TEMP. THERMO', Icons.ac_unit, _v.asnTemperature),
+                const SizedBox(width: 8),
+                _tempTile(
+                  'TEMP. PRODUCTO',
+                  Icons.thermostat,
+                  _v.asnProductTemperature,
+                ),
+              ],
+            ),
+            if (warn)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  '⚠️ Alerta Cadena de Frío (> 4.0°C)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF78350F),
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _qtyCell(String k, String v, {Color? color}) => Expanded(
+    child: Column(
+      children: [
+        Text(
+          k,
+          style: const TextStyle(
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+            color: AppColors.grayText,
+            letterSpacing: .5,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          v,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: color ?? AppColors.grayDeep,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _chip(String t, Color c) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: c.withOpacity(.12),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      t,
+      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: c),
+    ),
+  );
+
+  // Desglose: "Rotativa  4 / 4  (dif. 0)"
+  Widget _breakdown(String name, double ver, double exp, double variance) {
+    final bad = variance.abs() > 0.001;
+    final vTxt = '${variance > 0 ? '+' : ''}${_n(variance)}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              name,
+              style: const TextStyle(fontSize: 11, color: AppColors.grayText),
+            ),
+          ),
+          Text(
+            '${_n(ver)} / ${_n(exp)}   (dif. $vTxt)',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: bad ? AppColors.red : AppColors.grayDeep,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _lineTile(ExpectedLine l) {
+    final unit = l.uom.isEmpty ? '' : ' ${l.uom}';
+    final pend = l.remainingTotal > 0.001;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.graySoft,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l.description,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.grayDeep,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'SKU ${l.partNumberCode} · UPC ${l.barCode}',
+            style: const TextStyle(fontSize: 10, color: AppColors.grayText),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              _chip(
+                l.isCreditNote ? 'NOTA DE CRÉDITO' : 'RUTA',
+                l.isCreditNote ? AppColors.pending : AppColors.blue,
+              ),
+              if (l.breakdownMismatch)
+                _chip('DESGLOSE NO COINCIDE', AppColors.pending),
+              if (l.requiresReconciliation)
+                _chip('REQUIERE CONCILIACIÓN', AppColors.red),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _qtyCell('ESPERADO', '${_n(l.expectedTotal)}$unit'),
+              _qtyCell('VERIFICADO', '${_n(l.verifiedTotal)}$unit'),
+              _qtyCell(
+                'PENDIENTE',
+                '${_n(l.remainingTotal)}$unit',
+                color: pend ? AppColors.red : AppColors.pass,
+              ),
+            ],
+          ),
+          const Divider(height: 14),
+          _breakdown(
+            'Rotativa (verif. / esp.)',
+            l.verifiedRotary,
+            l.expectedRotary,
+            l.rotaryVariance,
+          ),
+          _breakdown(
+            'Definitiva (verif. / esp.)',
+            l.verifiedDefinitive,
+            l.expectedDefinitive,
+            l.definitiveVariance,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _linesCard() => card(
+    accent: true,
+    pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'PRODUCTOS DEL VALE (${_v.expectedLines.length})',
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            color: AppColors.grayText,
+            letterSpacing: .8,
+          ),
+        ),
+        if (_v.expectedLines.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Sin líneas esperadas.',
+              style: TextStyle(fontSize: 12, color: AppColors.grayText),
+            ),
+          )
+        else
+          ..._v.expectedLines.map(_lineTile),
+      ],
+    ),
+  );
+
+  Widget _readOnlyScaffold() => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle.light,
+    child: Scaffold(
+      body: Column(
+        children: [
+          const AppHeader(),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              child: ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                      const Expanded(
+                        child: Text(
+                          'Consulta de vale',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.blueLight,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Text(
+                          _v.voucherId,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.blue,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _statusBanner(),
+                  const SizedBox(height: 10),
+                  _tripCard(),
+                  const SizedBox(height: 10),
+                  _linesCard(),
+                  const SizedBox(height: 16),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    // Cualquier estatus distinto de IP es solo informativo.
+    if (!_v.canVerify) return _readOnlyScaffold();
+
     final warn = (_parse(_product) ?? 0) > 4.0 || (_parse(_thermo) ?? 0) > 4.0;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(

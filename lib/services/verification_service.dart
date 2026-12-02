@@ -335,12 +335,12 @@ class VerificationService {
         auth: true,
         body: {
           'AsnId': asnId,
-          'CanFinish': canFinish,
+          'ConfirmShortages': canFinish,
           'ShortageReason': reason,
         },
       );
       print(
-        'Request body: {AsnId: $asnId, CanFinish: $canFinish, ShortageReason: $reason}',
+        'Request body: {AsnId: $asnId, ConfirmShortages: $canFinish, ShortageReason: $reason}',
       ); // Debugging line
       final decoded = jsonDecode(response.body);
       print('Response body: ${response.body}'); // Debugging line
@@ -389,6 +389,184 @@ class VerificationService {
         'success': false,
         'message': 'No fue posible consultar las categorías: $e',
       };
+    }
+  }
+
+  //validacion de producto dentro de POST /api/v1/verification/start-count-validation valida si contiene el permiso para iniciar la verificación de conteo de productos
+  Future<Map<String, dynamic>> startCountValidation({
+    required String asnId,
+  }) async {
+    try {
+      final response = await _api.post(
+        '${ApiConfig.baseUrl}/v1/verification/start-count-validation',
+        auth: true,
+        body: {'AsnId': asnId},
+      );
+      print('Request body: {AsnId: $asnId, }'); // Debugging line
+      final decoded = jsonDecode(response.body);
+      print('Response body: ${response.body}'); // Debugging line
+      if (decoded is Map<String, dynamic>) return decoded;
+
+      return {'success': false, 'message': 'Respuesta al verificar vale'};
+    } catch (e) {
+      return {'success': false, 'message': 'No fue posible cerrar el vale: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> getVerifiedCounts({
+    required String asnId,
+  }) async {
+    print('Se genera la consulta de verified-counts ');
+    try {
+      final response = await _api.post(
+        '${ApiConfig.baseUrl}/v1/verification/verified-counts',
+        auth: true,
+        body: {'AsnId': asnId},
+      );
+      print('Request body: {AsnId: $asnId, }'); // Debugging line
+      final decoded = jsonDecode(response.body);
+      print('Response body: ${response.body}'); // Debugging line
+      if (decoded is Map<String, dynamic>) return decoded;
+
+      return {'success': false, 'message': 'Respuesta al verificar vale'};
+    } catch (e) {
+      return {'success': false, 'message': 'No fue posible cerrar el vale: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> saveCountValidation({
+    required String asnId,
+    required String source,
+    required int expectedLineId,
+    required String typeId,
+    required String action,
+    required String clientOperationId,
+  }) async {
+    try {
+      final response = await _api.post(
+        '${ApiConfig.baseUrl}/v1/verification/save-count-validation',
+        auth: true,
+        body: {
+          'AsnId': asnId,
+          'Source': source,
+          'ExpectedLineId': expectedLineId,
+          'TypeId': typeId,
+          'Action': action,
+          'ClientOperationId': clientOperationId,
+        },
+      );
+      print('Request body: {AsnId: $asnId, }'); // Debugging line
+      final decoded = jsonDecode(response.body);
+      print('Response body: ${response.body}'); // Debugging line
+      if (decoded is Map<String, dynamic>) return decoded;
+
+      return {'success': false, 'message': 'Respuesta al verificar vale'};
+    } catch (e) {
+      return {'success': false, 'message': 'No fue posible cerrar el vale: $e'};
+    }
+  }
+
+  // CONSULTAR GRUPOS MARCADOS PARA RECLASIFICAR
+  Future<Map<String, dynamic>> getReviewRequiredCounts({
+    required String asnId,
+  }) async {
+    try {
+      final response = await _api.post(
+        '${ApiConfig.baseUrl}/v1/verification/review-required-counts',
+        auth: true,
+        body: {'AsnId': asnId},
+      );
+
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+
+      return {
+        'success': false,
+        'message': 'Respuesta inválida al consultar los grupos en revisión.',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'No fue posible consultar los grupos en revisión: $e',
+      };
+    }
+  }
+
+  // RECLASIFICAR PARCIALMENTE UNA CANTIDAD VERIFICADA
+
+  Future<Map<String, dynamic>> reclassifyVerifiedCount({
+    required String asnId,
+    required String source,
+    required int expectedLineId,
+    required String fromTypeId,
+    required String toTypeId,
+    required double quantity,
+    required String clientOperationId,
+    int? categoryId,
+    String? evidenceBase64,
+  }) async {
+    print("ASNid $asnId");
+    if (quantity <= 0) {
+      return {
+        'success': false,
+        'message': 'La cantidad debe ser mayor que cero.',
+      };
+    }
+
+    // Validar categoría y fotografía cuando el destino es Definitivo.
+    if (toTypeId == 'TRP-02') {
+      if (categoryId == null || categoryId <= 0) {
+        return {'success': false, 'message': 'Selecciona una categoría.'};
+      }
+
+      if (evidenceBase64 == null || evidenceBase64.isEmpty) {
+        return {
+          'success': false,
+          'message': 'Debes tomar una fotografía como evidencia.',
+        };
+      }
+    }
+
+    final body = <String, dynamic>{
+      'AsnId': asnId,
+      'Source': source,
+      'ExpectedLineId': expectedLineId,
+      'FromTypeId': fromTypeId,
+      'ToTypeId': toTypeId,
+      'Quantity': quantity,
+      'ClientOperationId': "fdde5605-310d-4de5-bc09-50e0000f4c46",
+    };
+
+    if (toTypeId == 'TRP-02') {
+      body['CategoryId'] = categoryId;
+      body['EvidencePath'] = evidenceBase64;
+    }
+
+    print(body);
+    try {
+      final response = await _api.post(
+        '${ApiConfig.baseUrl}/v1/verification/reclassify-verified-count',
+        auth: true,
+        body: body,
+      );
+
+      final decoded = jsonDecode(response.body);
+      print("_--_____----------------respuesta---------------");
+      print(response.body);
+      print("_--_____----------------FIN---------------");
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+
+      return {
+        'success': false,
+        'message': 'Respuesta inválida al reclasificar.',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'No fue posible reclasificar: $e'};
     }
   }
 }

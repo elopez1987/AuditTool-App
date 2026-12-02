@@ -291,14 +291,14 @@ const freshnessRules = <FreshnessRule>[
     pdvTrad: 14,
     bands: _bandsStd,
   ),
-  FreshnessRule(
+  /*   FreshnessRule(
     group: 'Derivados',
     category: 'Yogurt',
     product: 'Chamyto, Nestlé',
     keywords: ['chamyto', 'nestle'],
     bands: _bandsStd,
-  ),
-  FreshnessRule(
+  ), */
+  /*   FreshnessRule(
     group: 'Derivados',
     category: 'Yogurt',
     product: 'Gastro, Semillas bebible',
@@ -311,7 +311,7 @@ const freshnessRules = <FreshnessRule>[
     product: 'Bio4',
     keywords: ['bio4', 'bio 4'],
     bands: _bandsStd,
-  ),
+  ), */
   FreshnessRule(
     group: 'Derivados',
     category: 'Cremas',
@@ -515,33 +515,29 @@ class _FreshnessSheet extends StatelessWidget {
   }
 }
 
+// ════════════════════════════════════════════════════════════════════
+//  REEMPLAZA la clase `_TableTab` completa en freshness_table.dart
+//  (desde "class _TableTab extends StatelessWidget" hasta antes de
+//  "class _SemaphoreTab"). No cambia imports ni el resto del archivo.
+// ════════════════════════════════════════════════════════════════════
+
 class _TableTab extends StatelessWidget {
   final ScrollController scroll;
   final FreshnessRule? focus;
   const _TableTab({required this.scroll, this.focus});
 
-  String _v(int? n) => n == null ? '—' : '$n';
+  // Anchos fijos de las columnas numéricas; "Producto" ocupa el resto.
+  static const double _wNum = 48;
+  static const double _wRet = 42;
 
-  Widget _stat(String t, String v) => Expanded(
-    child: Column(
-      children: [
-        Text(
-          v,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w800,
-            color: AppColors.grayDeep,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          t,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 8.5, color: AppColors.grayText),
-        ),
-      ],
-    ),
-  );
+  // Colores tomados de la imagen de la tabla.
+  static const Color _blueHead = Color(0xFF2E69A8);
+  static const Color _grayHead = Color(0xFF6F6F6F);
+  static const Color _redBanner = Color(0xFFFF1F1F);
+  static const Color _greenBanner = Color(0xFF92D050);
+  static const Color _recibo = Color(0xFFE5E7EB);
+
+  String _v(int? n) => n == null ? '—' : '$n';
 
   Widget _header(String t) => Padding(
     padding: const EdgeInsets.only(top: 6, bottom: 6),
@@ -556,46 +552,184 @@ class _TableTab extends StatelessWidget {
     ),
   );
 
-  // Solo columnas Tradicional: vida anaquel, mín. recibo, retiro PDV y vida PDV.
-  Widget _ruleCard(FreshnessRule r, {bool highlight = false}) => Container(
-    margin: const EdgeInsets.only(bottom: 8),
-    padding: const EdgeInsets.all(10),
-    decoration: BoxDecoration(
-      color: highlight ? AppColors.blueLight : Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(
-        color: highlight ? AppColors.blue : AppColors.border,
-        width: highlight ? 2 : 1,
+  // ── Encabezado ──
+  Widget _banner(String t, Color bg, double w, {Color fg = Colors.white}) =>
+      Container(
+        width: w,
+        height: 22,
+        alignment: Alignment.center,
+        color: bg,
+        child: Text(
+          t,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            color: fg,
+          ),
+        ),
+      );
+
+  Widget _head(String t, double w, Color bg) => Container(
+    width: w,
+    color: bg,
+    alignment: Alignment.center,
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Text(
+      t,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: 8.5,
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+        height: 1.15,
       ),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          r.product,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
+  );
+
+  Widget _tableHead() => Column(
+    children: [
+      Row(
+        children: [
+          const Expanded(child: SizedBox(height: 22)),
+          const SizedBox(width: _wNum),
+          _banner('TRADICIONAL', _redBanner, _wNum + _wRet * 2),
+          _banner('VIDA PDV', _greenBanner, _wNum, fg: Colors.black87),
+        ],
+      ),
+      IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Container(
+                color: _blueHead,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: const Text(
+                  'CATEGORÍA / PRODUCTO',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: .3,
+                  ),
+                ),
+              ),
+            ),
+            _head('DÍAS VIDA\nANAQUEL', _wNum, _blueHead),
+            _head('MÍN.\nRECIBO', _wNum, _grayHead),
+            _head('RETIRO\nPDV +', _wRet, _grayHead),
+            _head('RETIRO\nPDV −', _wRet, _grayHead),
+            _head('TRADI-\nCIONAL', _wNum, _blueHead),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  // ── Celdas ──
+  Widget _cell(String t, double w, {Color? bg, bool strong = false}) =>
+      Container(
+        width: w,
+        alignment: Alignment.center,
+        color: bg,
+        child: Text(
+          t,
+          style: TextStyle(
+            fontSize: strong ? 14 : 12,
+            fontWeight: strong ? FontWeight.w800 : FontWeight.w500,
             color: AppColors.grayDeep,
           ),
         ),
-        Text(
-          r.category,
-          style: const TextStyle(fontSize: 10, color: AppColors.grayText),
+      );
+
+  Widget _retCell(IconData icon, Color color, int? v) => Container(
+    width: _wRet,
+    alignment: Alignment.center,
+    child: v == null
+        ? const Text(
+            '—',
+            style: TextStyle(fontSize: 12, color: AppColors.grayText),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 11, color: color),
+              const SizedBox(width: 2),
+              Text(
+                '$v',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.grayDeep,
+                ),
+              ),
+            ],
+          ),
+  );
+
+  Widget _group(String g) => Container(
+    width: double.infinity,
+    color: const Color(0xFFEFF3F8),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+    child: Text(
+      g.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w800,
+        color: AppColors.blue,
+        letterSpacing: .6,
+      ),
+    ),
+  );
+
+  Widget _row(FreshnessRule r, {bool highlight = false}) => Container(
+    decoration: BoxDecoration(
+      color: highlight ? AppColors.blueLight : Colors.white,
+      border: Border(
+        bottom: BorderSide(
+          color: highlight ? AppColors.blue : AppColors.border,
+          width: highlight ? 2 : 1,
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            _stat('VIDA\nANAQUEL', _v(r.shelfLife)),
-            _stat('MÍN.\nRECIBO', _v(r.minReceipt)),
-            _stat(
-              'RETIRO\nPDV',
-              r.retirePlus == null ? '—' : '+${r.retirePlus} / −${r.retireMax}',
+      ),
+    ),
+    child: IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    r.product,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.grayDeep,
+                    ),
+                  ),
+                  Text(
+                    r.category,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.grayText,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            _stat('VIDA PDV\nTRAD.', _v(r.pdvTrad)),
-          ],
-        ),
-      ],
+          ),
+          _cell(_v(r.shelfLife), _wNum),
+          _cell(_v(r.minReceipt), _wNum, bg: _recibo, strong: true),
+          _retCell(Icons.add, AppColors.blue, r.retirePlus),
+          _retCell(Icons.remove, AppColors.red, r.retireMax),
+          _cell(_v(r.pdvTrad), _wNum, strong: true),
+        ],
+      ),
     ),
   );
 
@@ -605,18 +739,23 @@ class _TableTab extends StatelessWidget {
     for (final r in freshnessRules) {
       if (!groups.contains(r.group)) groups.add(r.group);
     }
+
     return ListView(
       controller: scroll,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 24),
       children: [
         if (focus != null) ...[
           _header('Producto en captura'),
-          _ruleCard(focus!, highlight: true),
+          _tableHead(),
+          _row(focus!, highlight: true),
+          const SizedBox(height: 14),
+          _header('Tabla completa'),
         ],
+        _tableHead(),
         for (final g in groups) ...[
-          _header(g),
+          _group(g),
           for (final r in freshnessRules.where((r) => r.group == g))
-            _ruleCard(r),
+            _row(r, highlight: identical(r, focus)),
         ],
       ],
     );
