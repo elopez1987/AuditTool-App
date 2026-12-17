@@ -4,7 +4,7 @@ class ApiConfig {
   static const _baseUrlKey = '';
   static const _defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: '',
+    defaultValue: 'https://wapps06.gruposid.com.mx:4444/audittool/api',
   );
   static const appToken = String.fromEnvironment(
     'X-App-Token',

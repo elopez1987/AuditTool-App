@@ -30,6 +30,29 @@ class _VoucherRotaryReceiptScreenState
   String? _loadError;
 
   bool _refreshing = false;
+  // 0 = Por validar, 1 = Validados
+  int _tab = 0;
+
+  // ---------------------------------------------------------
+  // FILTROS POR ESTADO
+  // ---------------------------------------------------------
+
+  bool _isPendingLine(VerifiedCountLine line) {
+    final d = _decisions[_lineKey(line)] ?? line.validationStatus.trim();
+    return d != 'Confirmed' && d != 'ReviewRequired';
+  }
+
+  List<VerifiedCountLine> get _pendingStock =>
+      _stockRoute.where(_isPendingLine).toList();
+
+  List<VerifiedCountLine> get _pendingCredit =>
+      _creditNote.where(_isPendingLine).toList();
+
+  List<VerifiedCountLine> get _doneStock =>
+      _stockRoute.where((l) => !_isPendingLine(l)).toList();
+
+  List<VerifiedCountLine> get _doneCredit =>
+      _creditNote.where((l) => !_isPendingLine(l)).toList();
 
   void _checkCompletion() {
     if (!mounted) return;
@@ -357,7 +380,78 @@ class _VoucherRotaryReceiptScreenState
       ),
     );
   }
+  // ---------------------------------------------------------
+  // SELECTOR POR VALIDAR / VALIDADOS
+  // ---------------------------------------------------------
 
+  Widget _tabSelector() {
+    Widget item(int index, String label, int count) {
+      final selected = _tab == index;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _tab = index),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.blue : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '$label ($count)',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: selected ? Colors.white : AppColors.grayText,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.graySoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          item(0, 'POR VALIDAR', _pending),
+          item(1, 'VALIDADOS', _confirmed + _reviewRequired),
+        ],
+      ),
+    );
+  }
+
+  ///nueva tarjeta de solo lectura para mostrar los datos del vale de verificación
+  Widget _sourceSection(
+    String title,
+    List<VerifiedCountLine> lines,
+    IconData icon, {
+    String emptyText = 'No hay productos.',
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeader(title, lines.length, icon),
+        if (lines.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              emptyText,
+              style: const TextStyle(fontSize: 11, color: AppColors.grayText),
+            ),
+          )
+        else
+          ...lines.map(_countTile),
+      ],
+    );
+  }
+
+  ///
   Widget _summaryItem(String title, int value, Color color) {
     return Expanded(
       child: Column(
@@ -771,7 +865,7 @@ class _VoucherRotaryReceiptScreenState
   // SECCIONES
   // ---------------------------------------------------------
 
-  Widget _sourceSection(
+  /*  Widget _sourceSection(
     String title,
     List<VerifiedCountLine> lines,
     IconData icon,
@@ -793,7 +887,7 @@ class _VoucherRotaryReceiptScreenState
           ...lines.map(_countTile),
       ],
     );
-  }
+  } */
 
   // ---------------------------------------------------------
   // ESTADO SIN PRODUCTOS
@@ -952,7 +1046,7 @@ class _VoucherRotaryReceiptScreenState
                                   14,
                                   25,
                                 ),
-                                children: [
+                                /*  children: [
                                   _voucherHeader(),
 
                                   const SizedBox(height: 10),
@@ -982,6 +1076,61 @@ class _VoucherRotaryReceiptScreenState
                                       Icons.check_circle,
                                     )
                                   else
+                                    const Text(
+                                      'Desliza cada producto a la derecha para confirmar o a la izquierda para solicitar revisión.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: AppColors.grayText,
+                                      ),
+                                    ),
+                                ], */
+
+                                children: [
+                                  _voucherHeader(),
+                                  const SizedBox(height: 10),
+                                  _summaryCard(),
+                                  const SizedBox(height: 10),
+                                  _tabSelector(),
+                                  const SizedBox(height: 8),
+
+                                  if (_tab == 0) ...[
+                                    _sourceSection(
+                                      'Stock Route',
+                                      _pendingStock,
+                                      Icons.local_shipping_outlined,
+                                      emptyText: 'Sin productos pendientes en Stock Route.',
+                                    ),
+                                    _sourceSection(
+                                      'Credit Note',
+                                      _pendingCredit,
+                                      Icons.receipt_long_outlined,
+                                      emptyText: 'Sin productos pendientes en Credit Note.',
+                                    ),
+                                  ] else ...[
+                                    _sourceSection(
+                                      'Stock Route',
+                                      _doneStock,
+                                      Icons.local_shipping_outlined,
+                                      emptyText: 'Aún no hay productos validados en Stock Route.',
+                                    ),
+                                    _sourceSection(
+                                      'Credit Note',
+                                      _doneCredit,
+                                      Icons.receipt_long_outlined,
+                                      emptyText: 'Aún no hay productos validados en Credit Note.',
+                                    ),
+                                  ],
+
+                                  const SizedBox(height: 15),
+
+                                  if (_pending == 0)
+                                    _statusBadge(
+                                      'TODOS LOS PRODUCTOS PROCESADOS',
+                                      AppColors.pass,
+                                      Icons.check_circle,
+                                    )
+                                  else if (_tab == 0)
                                     const Text(
                                       'Desliza cada producto a la derecha para confirmar o a la izquierda para solicitar revisión.',
                                       textAlign: TextAlign.center,

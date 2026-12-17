@@ -544,11 +544,6 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
     return serverVerified + _captured(mode, p);
   }
 
-  double _remaining(double expected, double verified) {
-    final difference = expected - verified;
-    return difference > 0.001 ? difference : 0;
-  }
-
   bool _matchesExpected(double expected, double verified) {
     return (expected - verified).abs() <= 0.001;
   }
@@ -676,7 +671,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
                                   const Text(
                                     'PRODUCTOS POR COMPLETAR',
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 8,
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: 0.7,
                                       color: Color(0xFF64748B),
@@ -696,6 +691,7 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
                                       '${_pendingProducts.length} pendientes',
                                       style: const TextStyle(
                                         color: Color(0xFFDC2626),
+
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -830,13 +826,64 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                Text(
-                                                  p.partNumberCode,
-                                                  style: const TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w800,
-                                                    color: Color(0xFF1E293B),
-                                                  ),
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        p.partNumberCode,
+                                                        style: const TextStyle(
+                                                          fontSize: 14,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: Color(
+                                                            0xFF1E293B,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    IconButton(
+                                                      tooltip: 'Copiar código',
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 34,
+                                                            minHeight: 34,
+                                                          ),
+                                                      padding: EdgeInsets.zero,
+                                                      icon: const Icon(
+                                                        Icons.copy_rounded,
+                                                        size: 17,
+                                                        color: Color(
+                                                          0xFF2563EB,
+                                                        ),
+                                                      ),
+                                                      onPressed: () async {
+                                                        await Clipboard.setData(
+                                                          ClipboardData(
+                                                            text: p
+                                                                .partNumberCode,
+                                                          ),
+                                                        );
+
+                                                        ScaffoldMessenger.of(
+                                                          context,
+                                                        ).showSnackBar(
+                                                          const SnackBar(
+                                                            content: Text(
+                                                              'Código copiado al portapapeles',
+                                                            ),
+                                                            duration: Duration(
+                                                              seconds: 2,
+                                                            ),
+                                                            behavior:
+                                                                SnackBarBehavior
+                                                                    .floating,
+                                                          ),
+                                                        );
+                                                      },
+                                                    ),
+                                                  ],
                                                 ),
                                                 const SizedBox(height: 3),
                                                 Text(
@@ -1048,100 +1095,6 @@ class _VoucherCaptureScreenState extends State<VoucherCaptureScreen> {
       // El controller no se libera aquí a propósito: el diálogo aún puede
       // estar animando su cierre y disponerlo causaría errores.
     }
-  }
-
-  Widget _pendingLine(String mode, double expected, double verified) {
-    final remaining = expected - verified;
-    final complete = remaining.abs() <= 0.001;
-
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            mode,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-          ),
-        ),
-        Text(
-          '${fmtQty(verified)} / ${fmtQty(expected)}',
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          complete
-              ? 'Completo'
-              : remaining > 0
-              ? 'Faltan ${fmtQty(remaining)}'
-              : 'Excede ${fmtQty(remaining.abs())}',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            color: complete ? AppColors.pass : AppColors.red,
-          ),
-        ),
-      ],
-    );
-  }
-
-  String _buildFinishComment() {
-    final pending = _pendingProducts;
-
-    if (pending.isEmpty) {
-      return '';
-    }
-
-    final comments = <String>[];
-
-    for (final p in pending) {
-      final rotaryExpected = p.expectedRotary;
-      final rotaryVerified = _verifiedFor('ROTATIVA', p);
-
-      final definitiveExpected = p.expectedDefinitive;
-      final definitiveVerified = _verifiedFor('DEFINITIVA', p);
-
-      final details = <String>[];
-
-      if ((rotaryExpected - rotaryVerified).abs() > 0.001) {
-        final difference = rotaryExpected - rotaryVerified;
-
-        details.add(
-          difference > 0
-              ? 'Rotativa: faltan ${difference.toStringAsFixed(3)}'
-              : 'Rotativa: excede ${difference.abs().toStringAsFixed(3)}',
-        );
-      }
-
-      if ((definitiveExpected - definitiveVerified).abs() > 0.001) {
-        final difference = definitiveExpected - definitiveVerified;
-
-        details.add(
-          difference > 0
-              ? 'Definitiva: faltan ${difference.toStringAsFixed(3)}'
-              : 'Definitiva: excede ${difference.abs().toStringAsFixed(3)}',
-        );
-      }
-
-      if (p.isCreditNote) {
-        final difference =
-            p.expectedTotal - (p.verifiedTotal + _capturedTotal(p));
-
-        details
-          ..clear()
-          ..add(
-            difference > 0
-                ? 'Nota de crédito: faltan ${difference.toStringAsFixed(3)}'
-                : 'Nota de crédito: excede ${difference.abs().toStringAsFixed(3)}',
-          );
-      }
-
-      if (details.isNotEmpty) {
-        comments.add(
-          '${p.partNumberCode} - ${p.description}: ${details.join(', ')}',
-        );
-      }
-    }
-
-    return comments.join('\n');
   }
 
   /*  Future<void> _finishVoucher() async {
